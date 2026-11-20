@@ -8,9 +8,9 @@
 
 A desktop app on your PC, a web panel on your headless server. No telemetry. No bloat. One file per system that installs and updates itself.
 
-[![Latest release](https://img.shields.io/github/v/release/Akulav/hytale-server-orchestrator?style=for-the-badge&label=release&color=e5383b)](https://github.com/Akulav/hytale-server-orchestrator/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Akulav/hytale-server-orchestrator/total?style=for-the-badge&color=f4b740)](https://github.com/Akulav/hytale-server-orchestrator/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/Akulav/hytale-server-orchestrator/build.yml?branch=main&style=for-the-badge&label=build)](https://github.com/Akulav/hytale-server-orchestrator/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/Akulav/hytale-minecraft-server-orchestrator?style=for-the-badge&label=release&color=e5383b)](https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Akulav/hytale-minecraft-server-orchestrator/total?style=for-the-badge&color=f4b740)](https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/Akulav/hytale-minecraft-server-orchestrator/build.yml?branch=main&style=for-the-badge&label=build)](https://github.com/Akulav/hytale-minecraft-server-orchestrator/actions/workflows/build.yml)
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)
@@ -18,7 +18,7 @@ A desktop app on your PC, a web panel on your headless server. No telemetry. No 
 ![Rust](https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white)
 ![License](https://img.shields.io/badge/license-source--available-5c6270?style=flat-square)
 
-### [⬇ Download the latest release](https://github.com/Akulav/hytale-server-orchestrator/releases/latest)
+### [⬇ Download the latest release](https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases/latest)
 
 <sub>Formerly <i>HyOrchestrator</i> - installed copies update into Hyve by themselves, keeping their folder and data.</sub>
 
@@ -32,9 +32,9 @@ One file per system. The same file installs Hyve the first time and updates it l
 
 | Platform | File | Notes |
 | :-- | :-- | :-- |
-| 🪟 **Windows 10 / 11** (x64) | [`Hyve-setup.exe`](https://github.com/Akulav/hytale-server-orchestrator/releases/latest/download/Hyve-setup.exe) | Asks where to install. No admin rights needed. |
-| 🐧 **Linux** (x64) | [`hyve-linux-x64`](https://github.com/Akulav/hytale-server-orchestrator/releases/latest/download/hyve-linux-x64) | Desktop and headless in one; no system libraries needed |
-| 🍎 **macOS** (Apple Silicon) | [`hyve-macos-arm64`](https://github.com/Akulav/hytale-server-orchestrator/releases/latest/download/hyve-macos-arm64) | macOS 11+ |
+| 🪟 **Windows 10 / 11** (x64) | [`Hyve-setup.exe`](https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases/latest/download/Hyve-setup.exe) | Asks where to install. No admin rights needed. |
+| 🐧 **Linux** (x64) | [`hyve-linux-x64`](https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases/latest/download/hyve-linux-x64) | Desktop and headless in one; no system libraries needed |
+| 🍎 **macOS** (Apple Silicon) | [`hyve-macos-arm64`](https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases/latest/download/hyve-macos-arm64) | macOS 11+ |
 
 Every release also ships `SHA256SUMS.txt` so you can verify your download.
 
@@ -234,6 +234,12 @@ cargo clippy --all-targets --no-default-features -- -D warnings
 ```
 
 </details>
+
+## 📚 Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works inside and where each piece of the code lives
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version
+- [CLAUDE.md](CLAUDE.md): notes and rules for working on the code
 
 ## 🙏 Credits
 

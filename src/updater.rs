@@ -1,4 +1,4 @@
-//! In-app updates from the GitHub releases of Akulav/hytale-server-orchestrator: checked 15 s after start
+//! In-app updates from the GitHub releases of Akulav/hytale-minecraft-server-orchestrator: checked 15 s after start
 //! and every 6 hours (setting), or on demand (About → Check for updates).
 //!
 //! A release has exactly three programs - one per system, the same file for the first install and for
@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use crate::state::{Shared, VERSION, now_ms};
 
-pub const REPO: &str = "Akulav/hytale-server-orchestrator";
+pub const REPO: &str = "Akulav/hytale-minecraft-server-orchestrator";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 
 /// This build's release file.

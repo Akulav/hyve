@@ -4,8 +4,9 @@ Hyve (made by **Akulav**) runs and manages Hytale and Minecraft (Java Edition: v
 NeoForge) dedicated servers on **Windows x64, Linux x64 and macOS (Apple Silicon)**. Pure Rust: tokio + axum
 backend, Dioxus 0.7 **LiveView** UI (components rendered on the server, shown over a WebSocket), a wry/tao desktop
 window on Windows/macOS (a Chromium-family `--app` browser window on Linux) that just displays that UI, and a
-headless mode that serves it as a web panel. Dev machine: Windows 11. It was called **HyOrchestrator** before 0.4 (the GitHub repo is still
-`Akulav/hytale-server-orchestrator`); see "Rename" below before touching names, folders or release files.
+headless mode that serves it as a web panel. Dev machine: Windows 11. It was called **HyOrchestrator** before 0.4. The GitHub repo is
+`Akulav/hytale-minecraft-server-orchestrator` (it was `Akulav/hytale-server-orchestrator`; GitHub redirects the old
+name, which installed copies before 0.6.2 still use); see "Rename" below before touching names, folders or release files.
 
 ## Always: bump the version, prove it works, commit
 The owner wants every change set to ship as a release. For **every** change (feature, fix, cleanup):

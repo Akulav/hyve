@@ -5,6 +5,14 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-20
+### Changed
+- Links, the update check and the setup's publisher links use the repository's current name,
+  `Akulav/hytale-minecraft-server-orchestrator` (the old name only worked through GitHub's redirect, and the README
+  badges didn't show at all).
+- Docs: a new `docs/ARCHITECTURE.md`, linked from the README.
+- The local knowledge-graph folder (`graphify-out/`) is no longer in the repository.
+
 ## [0.6.1] - 2026-11-12
 ### Changed
 - **Everything lives in the install folder you choose.** Linux and macOS now ask for the install folder (default

@@ -14,7 +14,7 @@ pub const APP_NAME: &str = "Hyve";
 /// The name before 0.4 (folders and release files of older installs).
 pub const OLD_APP_NAME: &str = "HyOrchestrator";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const USER_AGENT: &str = concat!("Hyve/", env!("CARGO_PKG_VERSION"), " (+https://github.com/Akulav/hytale-server-orchestrator)");
+pub const USER_AGENT: &str = concat!("Hyve/", env!("CARGO_PKG_VERSION"), " (+https://github.com/Akulav/hytale-minecraft-server-orchestrator)");
 /// Default Hytale server port (UDP, QUIC).
 pub const DEFAULT_GAME_PORT: u16 = 5520;
 /// Default Minecraft (Java Edition) server port (TCP).

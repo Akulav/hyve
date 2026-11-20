@@ -19,7 +19,7 @@
 
 #ifndef AppVersion
   ; scripts\bump-version.ps1 keeps this in sync with Cargo.toml
-  #define AppVersion "0.6.1"
+  #define AppVersion "0.6.2"
 #endif
 #ifndef Exe
   #define Exe "..\target\release\hyve.exe"
@@ -45,9 +45,9 @@ AppVersion={#AppVersion}
 AppVerName={#Name} {#AppVersion}
 AppPublisher=Akulav
 AppCopyright=Made by Akulav
-AppPublisherURL=https://github.com/Akulav/hytale-server-orchestrator
-AppSupportURL=https://github.com/Akulav/hytale-server-orchestrator/issues
-AppUpdatesURL=https://github.com/Akulav/hytale-server-orchestrator/releases
+AppPublisherURL=https://github.com/Akulav/hytale-minecraft-server-orchestrator
+AppSupportURL=https://github.com/Akulav/hytale-minecraft-server-orchestrator/issues
+AppUpdatesURL=https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases
 VersionInfoCompany=Akulav
 VersionInfoCopyright=Made by Akulav
 VersionInfoProductName={#Name}

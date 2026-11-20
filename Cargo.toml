@@ -1,12 +1,12 @@
 [package]
 name = "hyve"
 # The app version. scripts/bump-version.ps1 keeps Cargo.lock, the setup script and CHANGELOG.md in sync.
-version = "0.6.1"
+version = "0.6.2"
 description = "Hyve - run and manage Hytale and Minecraft servers from one place. Made by Akulav."
 authors = ["Akulav"]
 edition = "2024"
 license-file = "LICENSE"
-repository = "https://github.com/Akulav/hytale-server-orchestrator"
+repository = "https://github.com/Akulav/hytale-minecraft-server-orchestrator"
 publish = false
 
 [features]
