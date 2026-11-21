@@ -113,6 +113,12 @@ pub fn McProperties(id: String, tick: u64) -> Element {
     let (s1, i1) = (state.clone(), id.clone());
     let (s2, i2) = (state.clone(), id.clone());
     let count = changed.len();
+    // One section at a time, so the editor fits on a screen; a dot marks sections with unsaved changes.
+    let mut section = use_signal(|| 0usize);
+    let current = section();
+    let other_index = GROUPS.len();
+    let group_dirty: Vec<bool> = GROUPS.iter().map(|(_, fields)| fields.iter().any(|fd| changed.iter().any(|c| c == fd.key))).collect();
+    let others_dirty = changed.iter().any(|c| mcprops::field(c).is_none());
 
     rsx! {
         div { class: "panel glass props-bar",
@@ -154,7 +160,17 @@ pub fn McProperties(id: String, tick: u64) -> Element {
                 }
             }
         }
-        for (group, fields) in GROUPS.iter() {
+        nav { class: "tabs sub",
+            for (i, (group, _)) in GROUPS.iter().enumerate() {
+                button { key: "{group}", class: if current == i { "tab active" } else { "tab" }, onclick: move |_| section.set(i),
+                    span { class: "tab-label", "{group}" } if group_dirty[i] { span { class: "tab-dot" } }
+                }
+            }
+            button { class: if current == other_index { "tab active" } else { "tab" }, onclick: move |_| section.set(other_index),
+                span { class: "tab-label", "Other" } if others_dirty { span { class: "tab-dot" } }
+            }
+        }
+        for (_, (group, fields)) in GROUPS.iter().enumerate().filter(|(i, _)| *i == current) {
             div { key: "{group}", class: "panel glass",
                 h3 { "{group}" }
                 div { class: "props-grid",
@@ -201,7 +217,7 @@ pub fn McProperties(id: String, tick: u64) -> Element {
                 }
             }
         }
-        div { class: "panel glass",
+        if current == other_index { div { class: "panel glass",
             h3 { "Other properties" }
             p { class: "muted small", "Everything else in the file (mods and newer versions add their own). server-port is set in Settings." }
             div { class: "props-grid",
@@ -234,7 +250,7 @@ pub fn McProperties(id: String, tick: u64) -> Element {
                     Icon { name: "plus" } "Add"
                 }
             }
-        }
+        } }
     }
 }
 

@@ -22,6 +22,8 @@
   --red: #ff99a4;
   --radius: 8px;
   --radius-sm: 4px;
+  /* Boxes that hold a value (addresses, list rows, stat cells): a touch rounder than buttons and fields. */
+  --radius-box: 6px;
   --shadow: 0 2px 8px rgba(0, 0, 0, 0.26);
   --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Noto Sans", Ubuntu, Cantarell, Arial, sans-serif;
   --mono: "Cascadia Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
@@ -340,7 +342,7 @@ body.locked { display: grid; place-content: center; min-height: 100vh; padding: 
 :root { --gap: 16px; --pad: 20px; --control: 38px; }
 
 /* page frame: every page shares one width and rhythm */
-.page { max-width: 1200px; gap: var(--gap); padding: 10px 8px 64px; }
+.page { max-width: 1440px; gap: var(--gap); padding: 10px 8px 20px; }
 .page.narrow { max-width: 880px; }
 .page-header { align-items: center; padding: 4px 2px 6px; }
 .page-title h1 { line-height: 1.2; }
@@ -567,3 +569,17 @@ body.locked { display: grid; place-content: center; min-height: 100vh; padding: 
 .banner .notes { margin: 10px 0 0; }
 .panel.updates > p { margin: 0; }
 .field-note { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+
+/* Value boxes: a touch rounder than the 4 px controls. */
+.address-value, .list li, .mini-stats > div, .account-state, .update-cell, .step, .glance-tile, .notes, .task-log, .kv-box { border-radius: var(--radius-box); }
+
+/* A server's Settings tab: server, launch options, version + delete side by side. */
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+@media (max-width: 1100px) { .grid3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 760px) { .grid3 { grid-template-columns: minmax(0, 1fr); } }
+/* Sub-tabs (the server.properties sections): sized to their labels, a dot marks unsaved changes. */
+.tabs.sub { display: flex; flex-wrap: wrap; }
+.tabs.sub .tab { flex: 1 1 auto; }
+.tabs.sub .tab-label { display: inline; }
+.tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }

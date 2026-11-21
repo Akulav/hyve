@@ -5,6 +5,14 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-21
+### Changed
+- **Everything fits on one screen** in a maximized window: Settings is split into tabs (Account, Java, Web access,
+  Updates, Advanced), a server's Settings tab shows Server, Launch options and Version side by side, and the
+  server.properties editor shows one section at a time (a dot marks sections with unsaved changes).
+- Pages use more of a wide window (up to 1440 px, still centred) and leave less empty space at the bottom.
+- Boxes that hold a value (addresses, list rows, stat cells, the account box) have slightly rounder corners.
+
 ## [0.7.0] - 2026-11-21
 ### Changed
 - **New look:** the Windows 11 dark style in the desktop window and the web panel alike: flat layered surfaces,

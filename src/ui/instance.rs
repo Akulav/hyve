@@ -667,7 +667,7 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
     };
 
     rsx! {
-        div { class: "grid2",
+        div { class: "grid3",
             div { class: "panel glass form",
                 h3 { "Server" }
                 label { class: "field", span { "Name" } input { class: "input", value: "{f.name}", oninput: move |e| form.write().name = e.value() } }
@@ -695,18 +695,9 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                             for p in crate::versions::PATCHLINES { option { key: "{p}", value: "{p}", selected: f.patchline == p, "{p}" } }
                         }
                     }
-                    Check { label: "Offline auth mode (--auth-mode offline, for LAN tests)", checked: f.offline_auth, onchange: move |v| form.write().offline_auth = v }
-                    Check { label: "Use the AOT cache for faster starts (HytaleServer.aot)", checked: f.use_aot, onchange: move |v| form.write().use_aot = v }
-                    Check { label: "Disable Sentry crash reports (--disable-sentry, for mod development)", checked: f.disable_sentry, onchange: move |v| form.write().disable_sentry = v }
                 }
                 Check { label: "Restart automatically after a crash", checked: f.auto_restart, onchange: move |v| form.write().auto_restart = v }
-                label { class: "field", span { "Extra JVM arguments" } input { class: "input mono", placeholder: "-XX:+UseG1GC", value: "{f.jvm_args}", oninput: move |e| form.write().jvm_args = e.value() } }
-                label { class: "field", span { "Extra server arguments" }
-                    input { class: "input mono", placeholder: if hytale { "--backup --backup-frequency 30" } else { "--forceUpgrade" }, value: "{f.server_args}", oninput: move |e| form.write().server_args = e.value() }
-                }
-                label { class: "field", span { "Java for this server (blank = automatic)" }
-                    input { class: "input mono", placeholder: "{java_hint}", value: "{f.java_path}", oninput: move |e| form.write().java_path = e.value() }
-                }
+                p { class: "muted small", "Save also keeps the launch options next to this." }
                 div { class: "row",
                     button { class: "btn primary",
                         onclick: move |_| {
@@ -727,6 +718,21 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                         "Save"
                     }
                     if desktop { button { class: "btn ghost", onclick: move |_| { let _ = open::that_detached(&dir); }, Icon { name: "folder" } "Open server folder" } }
+                }
+            }
+            div { class: "panel glass form",
+                h3 { "Launch options" }
+                if hytale {
+                    Check { label: "Offline auth mode (--auth-mode offline, for LAN tests)", checked: f.offline_auth, onchange: move |v| form.write().offline_auth = v }
+                    Check { label: "Use the AOT cache for faster starts (HytaleServer.aot)", checked: f.use_aot, onchange: move |v| form.write().use_aot = v }
+                    Check { label: "Disable Sentry crash reports (--disable-sentry, for mod development)", checked: f.disable_sentry, onchange: move |v| form.write().disable_sentry = v }
+                }
+                label { class: "field", span { "Extra JVM arguments" } input { class: "input mono", placeholder: "-XX:+UseG1GC", value: "{f.jvm_args}", oninput: move |e| form.write().jvm_args = e.value() } }
+                label { class: "field", span { "Extra server arguments" }
+                    input { class: "input mono", placeholder: if hytale { "--backup --backup-frequency 30" } else { "--forceUpgrade" }, value: "{f.server_args}", oninput: move |e| form.write().server_args = e.value() }
+                }
+                label { class: "field", span { "Java for this server (blank = automatic)" }
+                    input { class: "input mono", placeholder: "{java_hint}", value: "{f.java_path}", oninput: move |e| form.write().java_path = e.value() }
                 }
             }
             div { class: "col",
