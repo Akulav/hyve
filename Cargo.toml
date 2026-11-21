@@ -1,7 +1,7 @@
 [package]
 name = "hyve"
 # The app version. scripts/bump-version.ps1 keeps Cargo.lock, the setup script and CHANGELOG.md in sync.
-version = "0.6.2"
+version = "0.7.0"
 description = "Hyve - run and manage Hytale and Minecraft servers from one place. Made by Akulav."
 authors = ["Akulav"]
 edition = "2024"
@@ -38,7 +38,7 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tar = "0.4"
 tokio = { version = "1", features = ["full"] }
 uuid = { version = "1", features = ["v4"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # desktop window (Windows: WebView2, macOS: WKWebView; not on Linux)
 [target.'cfg(not(target_os = "linux"))'.dependencies]

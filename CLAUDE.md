@@ -85,7 +85,7 @@ src/
   telemetry.rs  2 s sampler (sysinfo): machine + per-server CPU/RAM/players history
   updater.rs    GitHub releases check, SHA-256 verified install, Windows setup / Unix swap + relaunch
   archive.rs    zip extract/pack, tree copy; download.rs HTTP download with task progress
-assets/         style.css (dark glass theme), app.js (drag & drop uploads, connection hint), logo.svg, icons
+assets/         style.css (Windows 11 dark theme: tokens in the first :root, spacing scale in the second), app.js (drag & drop uploads, connection hint), logo.svg, icons
 installer/      hyve.iss, Info.plist
 scripts/        bump-version.ps1, make-icons.ps1
 ```

@@ -1,9 +1,35 @@
 # Changelog
 
-All notable changes to HyOrchestrator. Versions follow [Semantic Versioning](https://semver.org/); each pushed
+All notable changes to Hyve. Versions follow [Semantic Versioning](https://semver.org/); each pushed
 version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-11-21
+### Changed
+- **New look:** the Windows 11 dark style in the desktop window and the web panel alike: flat layered surfaces,
+  the Windows accent blue, 8 px cards and 4 px controls, Segoe UI Variable (system fonts on Linux and macOS), Windows
+  style switches and text boxes. No more gradients, glow or blur, so it is lighter to draw too.
+- The repository is now `Akulav/hyve`: links, the update check and the setup's publisher links use the new name.
+- The web panel's login cookie is now `hyve_token`: open the access link (`hyve --print-url`) once more after
+  updating.
+
+### Security
+- The zip library is updated from 2.6 to 9.8 (six RustSec advisories about symlinks, permission bits and AES
+  entries; Hyve's own extraction already avoided the affected calls).
+- Java (Temurin) downloads are checked against Adoptium's published SHA-256 before they are unpacked.
+- Updates are only downloaded from this repository's GitHub releases (and still checked against `SHA256SUMS.txt`).
+- Console commands containing line breaks or other control characters are refused, so a pasted command or a player
+  name can't slip a second command into the server console.
+- The access-link redirect can no longer point to another site; the Windows setup quotes the install folder safely
+  when it stops a running Hyve.
+
+### Removed
+- Upgrading straight from **HyOrchestrator (before 0.4)** and from the **macOS layout before 0.6.1**
+  (`~/Applications/Hyve.app` with data in `~/Library/Application Support/Hyve/data`): the setup no longer removes
+  `hyorchestrator.exe` and its shortcuts, and old per-user data folders are no longer moved into the install folder.
+  Such copies update to 0.6.2 first, or install fresh and copy their old `data` folder into the new install folder.
+- The uninstaller only offers to delete `data` in the install folder (no longer a per-user folder of a source build).
 
 ## [0.6.2] - 2026-11-20
 ### Changed
