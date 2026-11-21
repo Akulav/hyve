@@ -29,9 +29,20 @@ flowchart LR
 ## Access control (`web.rs`)
 
 Every request needs the access token from `settings.json`: `?token=…` once (it becomes an `HttpOnly`,
-`SameSite=Strict` cookie, `hyo_token`), compared in constant time. Requests (and the WebSocket) from another
-origin are refused. Assets and the "enter your token" page are the only public routes. Bind to `127.0.0.1`
-(`--host`) unless you want the panel reachable from your network, and use a tunnel or VPN from outside.
+`SameSite=Strict` cookie, `hyve_token`), compared in constant time. The token is 256 random bits and is regenerated
+if `settings.json` holds a shorter one. Requests (and the WebSocket) from another origin are refused. Assets and the
+"enter your token" page are the only public routes. Headless mode listens on `0.0.0.0` (desktop on `127.0.0.1`
+unless *LAN access* is on), always behind the token: bind to `127.0.0.1` (`--host`) unless you want the panel
+reachable from your network, and use a tunnel or VPN from outside (the panel speaks plain HTTP).
+
+## Integrity
+
+- Hyve updates come only from `https://github.com/Akulav/hyve/releases/download/…` and must match `SHA256SUMS.txt`.
+- Mojang server jars are checked against the manifest's SHA-1; Temurin downloads against Adoptium's SHA-256.
+- Zip and tar extraction never writes outside its target; backup, mod and world names are reduced to plain file
+  names, so they can't point outside their folder.
+- Console commands are one line: control characters (line breaks) are refused, so a player name or a pasted command
+  can't smuggle in a second command.
 
 ## Modules
 

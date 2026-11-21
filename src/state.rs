@@ -11,10 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{mpsc, watch};
 
 pub const APP_NAME: &str = "Hyve";
-/// The name before 0.4 (folders and release files of older installs).
-pub const OLD_APP_NAME: &str = "HyOrchestrator";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const USER_AGENT: &str = concat!("Hyve/", env!("CARGO_PKG_VERSION"), " (+https://github.com/Akulav/hytale-minecraft-server-orchestrator)");
+pub const USER_AGENT: &str = concat!("Hyve/", env!("CARGO_PKG_VERSION"), " (+https://github.com/Akulav/hyve)");
 /// Default Hytale server port (UDP, QUIC).
 pub const DEFAULT_GAME_PORT: u16 = 5520;
 /// Default Minecraft (Java Edition) server port (TCP).
@@ -75,78 +73,47 @@ impl Paths {
     }
 
     /// The per-user location: `%LOCALAPPDATA%\Hyve\data`, `~/.local/share/Hyve/data`,
-    /// `~/Library/Application Support/Hyve/data`. Used when the program's own folder can't hold
-    /// the data (macOS app bundle, read-only folder, a build from source) and by versions before 0.3.
-    /// A folder from before the rename (`…/HyOrchestrator/data`) keeps being used as it is - it is
-    /// never moved, because an installed copy may live in that very folder.
+    /// `~/Library/Application Support/Hyve/data`. Used only when the program's own folder can't hold
+    /// the data (an app straight in an Applications folder, a read-only folder, a build from source).
     pub fn user_root() -> PathBuf {
-        let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
-        let new = base.join(APP_NAME).join("data");
-        let old = base.join(OLD_APP_NAME).join("data");
-        if !new.is_dir() && old.is_dir() { old } else { new }
+        dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_NAME).join("data")
     }
 
     /// Where the data goes by default: a `data` folder next to the program, i.e. in the folder chosen
-    /// at install time. Returns the folder and a note for the log (a move or a fallback).
+    /// at install time. Returns the folder and a note for the log (a fallback).
     pub fn default_root() -> (PathBuf, Option<String>) {
-        let legacy = Self::user_root();
+        let fallback = Self::user_root();
         match std::env::current_exe() {
-            Ok(exe) => Self::choose_root(&exe, legacy),
-            Err(_) => (legacy, None),
+            Ok(exe) => Self::choose_root(&exe, fallback),
+            Err(_) => (fallback, None),
         }
     }
 
     /// `default_root` for a given program path and per-user folder (testable).
-    pub fn choose_root(exe: &Path, legacy: PathBuf) -> (PathBuf, Option<String>) {
-        let exe = exe.to_path_buf();
-        if crate::updater::self_built(&exe) {
-            return (legacy, None);
+    pub fn choose_root(exe: &Path, fallback: PathBuf) -> (PathBuf, Option<String>) {
+        if crate::updater::self_built(exe) {
+            return (fallback, None);
         }
-        // macOS: the install folder is the one holding `Hyve.app` (`<folder>/Hyve.app` + `<folder>/data`).
-        // Before 0.6.1 the app sat straight in an Applications folder with its data in the per-user folder:
-        // such a copy keeps that data until it is installed into a folder of its own.
-        let bundle = crate::updater::app_bundle(&exe).filter(|_| cfg!(target_os = "macos"));
+        // macOS: the install folder is the one holding `Hyve.app` (`<folder>/Hyve.app` + `<folder>/data`);
+        // an app dropped straight into an Applications folder keeps its data in the per-user folder.
+        let bundle = crate::updater::app_bundle(exe).filter(|_| cfg!(target_os = "macos"));
         let dir = match &bundle {
             Some(app) => match app.parent() {
-                Some(p) if p.file_name().is_some_and(|n| n == "Applications") => return (legacy, None),
+                Some(p) if p.file_name().is_some_and(|n| n == "Applications") => return (fallback, None),
                 Some(p) => p.to_path_buf(),
-                None => return (legacy, None),
+                None => return (fallback, None),
             },
             None => match exe.parent() {
                 Some(d) => d.to_path_buf(),
-                None => return (legacy, None),
+                None => return (fallback, None),
             },
         };
-        let dir = dir.as_path();
         let here = dir.join("data");
-        if here.is_dir() || here == legacy {
+        if here.is_dir() || here == fallback {
             return (here, None);
         }
-        if !writable(dir) {
-            return (legacy.clone(), Some(format!("{} is read-only: data stays in {}", dir.display(), legacy.display())));
-        }
-        if legacy.is_dir() {
-            // data from an older version. Only an installed copy (the setup's uninstaller sits next to it)
-            // takes it over, so a stray copy run from Downloads never moves the real data away.
-            let installed = std::fs::read_dir(dir).map(|rd| rd.flatten().any(|e| {
-                let n = e.file_name().to_string_lossy().to_lowercase();
-                n.starts_with("unins") && n.ends_with(".exe")
-            }));
-            if !installed.unwrap_or(false) && !crate::selfinstall::is_install_folder(dir) {
-                return (legacy, None);
-            }
-            // bring it next to the program (instant on the same drive, copied across drives)
-            return match move_tree(&legacy, &here) {
-                Ok(()) => (here.clone(), Some(format!("moved the data from {} to {}", legacy.display(), here.display()))),
-                Err(e) => (
-                    legacy.clone(),
-                    Some(format!(
-                        "data stays in {} (it could not be moved next to the program: {e}). Move the folder to {} by hand, or start with --data-dir.",
-                        legacy.display(),
-                        here.display()
-                    )),
-                ),
-            };
+        if !writable(&dir) {
+            return (fallback.clone(), Some(format!("{} is read-only: data stays in {}", dir.display(), fallback.display())));
         }
         (here, None)
     }
@@ -213,7 +180,7 @@ pub fn move_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 /// Can we create files in `dir`?
 fn writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".hyo-write-test-{}", std::process::id()));
+    let probe = dir.join(format!(".hyve-write-test-{}", std::process::id()));
     let ok = std::fs::write(&probe, b"").is_ok();
     let _ = std::fs::remove_file(&probe);
     ok
@@ -882,32 +849,19 @@ mod tests {
     fn data_lives_next_to_the_installed_program() {
         let t = std::env::temp_dir().join(format!("hyo-root-{}", new_id()));
         let app = t.join("Games").join("Hyve");
-        let legacy = t.join("LocalAppData").join("Hyve").join("data");
+        let per_user = t.join("LocalAppData").join("Hyve").join("data");
         std::fs::create_dir_all(&app).unwrap();
         let exe = app.join("hyve.exe");
         std::fs::write(&exe, b"").unwrap();
 
-        // fresh install, nothing old: data next to the program
-        assert_eq!(Paths::choose_root(&exe, legacy.clone()).0, app.join("data"));
+        // data next to the program, and a per-user folder is never touched
+        std::fs::create_dir_all(per_user.join("instances")).unwrap();
+        assert_eq!(Paths::choose_root(&exe, per_user.clone()), (app.join("data"), None));
+        assert!(per_user.join("instances").is_dir());
 
-        // old data + a stray copy (no uninstaller next to it): the old data is not touched
-        std::fs::create_dir_all(legacy.join("instances")).unwrap();
-        assert_eq!(Paths::choose_root(&exe, legacy.clone()), (legacy.clone(), None));
-        assert!(legacy.is_dir());
-
-        // old data + an installed copy: moved next to the program
-        std::fs::write(app.join("unins000.exe"), b"").unwrap();
-        let (root, note) = Paths::choose_root(&exe, legacy.clone());
-        assert_eq!(root, app.join("data"));
-        assert!(note.unwrap().contains("moved"));
-        assert!(app.join("data").join("instances").is_dir() && !legacy.exists());
-
-        // from now on that folder is used as it is
-        assert_eq!(Paths::choose_root(&exe, legacy.clone()), (app.join("data"), None));
-
-        // a build from source keeps using the per-user folder
+        // a build from source uses the per-user folder
         let dev = t.join("repo").join("target").join("debug").join("hyve.exe");
-        assert_eq!(Paths::choose_root(&dev, legacy.clone()).0, legacy);
+        assert_eq!(Paths::choose_root(&dev, per_user.clone()).0, per_user);
         let _ = std::fs::remove_dir_all(t);
     }
 

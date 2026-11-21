@@ -6,7 +6,7 @@ description = "Hyve - run and manage Hytale and Minecraft servers from one place
 authors = ["Akulav"]
 edition = "2024"
 license-file = "LICENSE"
-repository = "https://github.com/Akulav/hytale-minecraft-server-orchestrator"
+repository = "https://github.com/Akulav/hyve"
 publish = false
 
 [features]

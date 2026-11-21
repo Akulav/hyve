@@ -7,8 +7,7 @@
 //! - **Linux:** `<folder>/hyve` + `<folder>/data` (default `~/.local/share/Hyve`), a `~/.local/bin/hyve` link,
 //!   a menu entry (`~/.local/share/applications/hyve.desktop`) and an icon in the hicolor theme.
 //! - **macOS:** `<folder>/Hyve.app` (built here: program, Info.plist, icon, ad-hoc signature) + `<folder>/data`
-//!   (default `~/Applications/Hyve`). Before 0.6.1 the app was `~/Applications/Hyve.app` with its data in
-//!   `~/Library/Application Support/Hyve/data`; installing over it moves both into the folder.
+//!   (default `~/Applications/Hyve`).
 //!
 //! The folder is remembered (`<config dir>/Hyve/install-dir`) so a newer download can offer to update it.
 //! Started from anywhere else (e.g. Downloads) in desktop mode, Hyve offers to install itself - or to update
@@ -70,8 +69,7 @@ fn forget() {
     }
 }
 
-/// The suggested install folder: Linux `~/.local/share/Hyve` (also where versions before 0.6.1 installed),
-/// macOS `~/Applications/Hyve`.
+/// The suggested install folder: Linux `~/.local/share/Hyve`, macOS `~/Applications/Hyve`.
 pub fn default_folder() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         Some(dirs::home_dir()?.join("Applications").join(APP_NAME))
@@ -80,17 +78,6 @@ pub fn default_folder() -> Option<PathBuf> {
     } else {
         None
     }
-}
-
-/// macOS before 0.6.1: `~/Applications/Hyve.app` or `/Applications/Hyve.app`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn legacy_bundle() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    let user = dirs::home_dir()?.join("Applications").join(format!("{APP_NAME}.app"));
-    let system = PathBuf::from("/Applications").join(format!("{APP_NAME}.app"));
-    [user, system].into_iter().find(|a| a.join("Contents").join("MacOS").join("hyve").is_file())
 }
 
 /// The program inside an install folder.
@@ -102,30 +89,14 @@ pub fn exe_in(folder: &Path) -> PathBuf {
     }
 }
 
-/// The install folder: the remembered one, else the default one when an older install exists there.
+/// The install folder: the remembered one, else the default one when a copy is installed there.
 pub fn install_folder() -> Option<PathBuf> {
-    remembered_folder().or_else(|| {
-        let d = default_folder()?;
-        (exe_in(&d).is_file() || legacy_bundle().is_some()).then_some(d)
-    })
-}
-
-/// Is `dir` the (remembered) Linux/macOS install folder?
-pub fn is_install_folder(dir: &Path) -> bool {
-    !cfg!(windows) && install_folder().is_some_and(|f| same_file(&f, dir))
+    remembered_folder().or_else(|| default_folder().filter(|d| exe_in(d).is_file()))
 }
 
 /// The installed program file.
 pub fn installed_exe() -> Option<PathBuf> {
-    if let Some(f) = remembered_folder() {
-        return Some(exe_in(&f));
-    }
-    let d = default_folder()?;
-    let exe = exe_in(&d);
-    if exe.is_file() {
-        return Some(exe);
-    }
-    legacy_bundle().map(|a| a.join("Contents").join("MacOS").join("hyve")).or(Some(exe))
+    Some(exe_in(&remembered_folder().or_else(default_folder)?))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -321,15 +292,6 @@ fn install_files(exe: &Path, folder: &Path) -> Result<PathBuf> {
     // a downloaded file is quarantined: the app made from it must not be
     let _ = std::process::Command::new("xattr").args(["-dr", "com.apple.quarantine"]).arg(&app).output();
     let _ = std::process::Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app).output();
-    // the pre-0.6.1 layout: its data comes along, the old app goes
-    let data = folder.join("data");
-    let old_data = crate::state::Paths::user_root();
-    if !data.exists() && old_data.is_dir() {
-        let _ = crate::state::move_tree(&old_data, &data);
-    }
-    if let Some(old_app) = legacy_bundle().filter(|a| !same_file(a, &app)) {
-        let _ = std::fs::remove_dir_all(old_app);
-    }
     remember(folder);
     Ok(target)
 }
@@ -337,26 +299,19 @@ fn install_files(exe: &Path, folder: &Path) -> Result<PathBuf> {
 #[cfg(target_os = "macos")]
 fn uninstall_files(delete_data: bool) -> Result<Vec<String>> {
     let mut done = Vec::new();
-    let folder = install_folder();
-    let apps = folder.iter().map(|f| f.join(format!("{APP_NAME}.app"))).chain(legacy_bundle());
-    for app in apps {
-        if app.join("Contents").join("MacOS").join("hyve").is_file() {
-            std::fs::remove_dir_all(&app)?;
-            done.push(app.display().to_string());
-        }
+    let Some(folder) = install_folder() else { return Ok(done) };
+    let app = folder.join(format!("{APP_NAME}.app"));
+    if app.join("Contents").join("MacOS").join("hyve").is_file() {
+        std::fs::remove_dir_all(&app)?;
+        done.push(app.display().to_string());
     }
     forget();
-    if delete_data {
-        for data in folder.iter().map(|f| f.join("data")).chain([crate::state::Paths::user_root()]) {
-            if data.exists() {
-                std::fs::remove_dir_all(&data)?;
-                done.push(data.display().to_string());
-            }
-        }
+    let data = folder.join("data");
+    if delete_data && data.exists() {
+        std::fs::remove_dir_all(&data)?;
+        done.push(data.display().to_string());
     }
-    if let Some(f) = folder {
-        let _ = std::fs::remove_dir(f);
-    }
+    let _ = std::fs::remove_dir(&folder);
     Ok(done)
 }
 

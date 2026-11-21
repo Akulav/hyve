@@ -224,7 +224,7 @@ fn main() {
     if let Some(note) = data_note {
         logln(&format!("data folder: {note}"));
     }
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("hyo").build().expect("tokio runtime");
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("hyve").build().expect("tokio runtime");
     let state = match AppState::load(paths, mode, runtime.handle().clone()) {
         Ok(s) => s,
         Err(e) => {

@@ -4,9 +4,10 @@ Hyve (made by **Akulav**) runs and manages Hytale and Minecraft (Java Edition: v
 NeoForge) dedicated servers on **Windows x64, Linux x64 and macOS (Apple Silicon)**. Pure Rust: tokio + axum
 backend, Dioxus 0.7 **LiveView** UI (components rendered on the server, shown over a WebSocket), a wry/tao desktop
 window on Windows/macOS (a Chromium-family `--app` browser window on Linux) that just displays that UI, and a
-headless mode that serves it as a web panel. Dev machine: Windows 11. It was called **HyOrchestrator** before 0.4. The GitHub repo is
-`Akulav/hytale-minecraft-server-orchestrator` (it was `Akulav/hytale-server-orchestrator`; GitHub redirects the old
-name, which installed copies before 0.6.2 still use); see "Rename" below before touching names, folders or release files.
+headless mode that serves it as a web panel. Dev machine: Windows 11. The GitHub repo is `Akulav/hyve` (earlier
+names `hytale-server-orchestrator` / `hytale-minecraft-server-orchestrator`; GitHub redirects them, which installed
+copies before 0.7 still use). Support for upgrading from the pre-0.4 HyOrchestrator name and the pre-0.6.1 macOS
+layout was removed in 0.7.0: don't bring it back.
 
 ## Always: bump the version, prove it works, commit
 The owner wants every change set to ship as a release. For **every** change (feature, fix, cleanup):
@@ -45,20 +46,17 @@ The owner wants every change set to ship as a release. For **every** change (fea
   `SHA256SUMS.txt` → tag `vX.Y.Z` + release (notes = the version's CHANGELOG section). **Never create `v*` tags by hand.**
 - **Exactly 3 binaries per release, one per OS, the same file for install and update** (owner's rule, like
   fast-file-recovery): `Hyve-setup.exe`, `hyve-linux-x64`, `hyve-macos-arm64`, plus `SHA256SUMS.txt`. Installed
-  copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies
-  (dropped in 0.5; pre-0.4 HyOrchestrator and 0.4 `-headless` copies update by hand once).
+  copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies.
+  The updater only downloads from `https://github.com/Akulav/hyve/releases/download/…` (`updater::from_our_releases`).
 - Linux/macOS install themselves (`selfinstall.rs`): run from outside the install, desktop mode shows a dashboard
   banner with an **install folder** field (Install / Update an older install / Just run it); `--install
   [--install-dir <folder>]`, `--uninstall [--delete-data]` in a terminal. The folder is remembered in
   `<config dir>/Hyve/install-dir`. Linux: `<folder>/hyve` (default `~/.local/share/Hyve`) + `~/.local/bin/hyve` link
   + `.desktop` + hicolor icon. macOS: builds `<folder>/Hyve.app` (default `~/Applications/Hyve`; Info.plist from
-  `installer/Info.plist` with the version, icns from the PNGs, quarantine removed, ad-hoc signed); a pre-0.6.1
-  `~/Applications/Hyve.app` and its `~/Library/Application Support/Hyve/data` move into the folder. Installed data =
+  `installer/Info.plist` with the version, icns from the PNGs, quarantine removed, ad-hoc signed). Installed data =
   `<folder>/data` (owner's rule, like akulav-mc-launcher: **everything in the install folder**); data next to a
   "just run" copy moves along.
-- Rename (0.4, HyOrchestrator → Hyve): the setup keeps the AppId, removes `hyorchestrator.exe` + old shortcuts
-  (`[InstallDelete]`) and stops either process. `Paths::user_root` keeps using an existing `…/HyOrchestrator/data`
-  (never moved). The web cookie stays `hyo_token`.
+- The web cookie is `hyve_token` (it was `hyo_token` before 0.7).
 - Inno Setup (`installer/hyve.iss`): per user, folder page + desktop-icon task, `UsePreviousAppDir` so
   updates find the old folder. **Never change the AppId GUID.** Update mode: `/SILENT … /LAUNCH=1 /DIR=<dir>`.
 
@@ -128,10 +126,12 @@ scripts/        bump-version.ps1, make-icons.ps1
 
 ## Conventions & gotchas
 - Data folder (`Paths::default_root`): `data/` in the install folder (next to the program; on macOS next to
-  `Hyve.app`); per-user folder only for builds from source (`…/target/…`), a pre-0.6.1 `Applications/Hyve.app`, or a
-  read-only program folder. Old per-user data is moved only by an installed copy (uninstaller next to it, or the
-  remembered Linux/macOS install folder), across drives too (`state::move_tree` copies when a rename can't).
-  Temporary files go to `data/tmp`, never the system temp folder. Never test that move against the real `%LOCALAPPDATA%\HyOrchestrator\data` or `%LOCALAPPDATA%\Hyve\data`.
+  `Hyve.app`); per-user folder only for builds from source (`…/target/…`), an app straight in `Applications/`, or a
+  read-only program folder. Per-user data is never moved; only a "just run" copy's own `data/` moves into the
+  install folder (`state::move_tree`, copies across drives). Temporary files go to `data/tmp`, never the system temp
+  folder. Never test against the real `%LOCALAPPDATA%\Hyve\data`.
+- Downloads are verified: Hyve updates (SHA256SUMS.txt), Mojang server jars (sha1 from the manifest), Temurin
+  (SHA-256 from the Adoptium assets API). Console commands with control characters are refused (`send_command`).
 - Server sign-in order: saved Hytale account (token passthrough, no prompt) → else the server's own device prompt
   (auto-started, `/auth persistence Encrypted` after success). Tokens go in env vars, never in logged arguments.
 - Never hold a `parking_lot` guard across `.await`.

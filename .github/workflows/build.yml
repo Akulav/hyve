@@ -18,7 +18,8 @@
 #   Hyve-setup.exe             Windows x64 setup: install and update
 #   hyve-linux-x64             Linux x64: desktop (browser app window) and headless in one;
 #                              installs itself for the user on first start / --install
-#   hyve-macos-arm64           macOS Apple Silicon: builds ~/Applications/Hyve.app on first start
+#   hyve-macos-arm64           macOS Apple Silicon: builds <folder>/Hyve.app on first start
+#                              (default ~/Applications/Hyve)
 #   SHA256SUMS.txt             checksums of the three
 # ---------------------------------------------------------------------------
 

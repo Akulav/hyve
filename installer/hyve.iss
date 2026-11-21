@@ -12,10 +12,6 @@
 ; Run by hand over an existing install it finds the previous folder by itself (same AppId +
 ; UsePreviousAppDir), stops a running Hyve from that folder, replaces the program and keeps the
 ; data (instances, worlds, backups in "data" next to the program).
-;
-; Hyve was called HyOrchestrator before 0.4. The AppId is unchanged, so this setup updates such an install
-; in place: same folder and data, the Apps entry is renamed, and the old hyorchestrator.exe and its
-; shortcuts are removed ([InstallDelete]).
 
 #ifndef AppVersion
   ; scripts\bump-version.ps1 keeps this in sync with Cargo.toml
@@ -26,10 +22,6 @@
 #endif
 #ifndef Name
   #define Name "Hyve"
-#endif
-#ifndef OldName
-  ; the name before 0.4, for removing its shortcuts (tests pass a throwaway name)
-  #define OldName "HyOrchestrator"
 #endif
 #ifndef Guid
   ; never change it: it is how an update or the uninstaller finds this install
@@ -45,9 +37,9 @@ AppVersion={#AppVersion}
 AppVerName={#Name} {#AppVersion}
 AppPublisher=Akulav
 AppCopyright=Made by Akulav
-AppPublisherURL=https://github.com/Akulav/hytale-minecraft-server-orchestrator
-AppSupportURL=https://github.com/Akulav/hytale-minecraft-server-orchestrator/issues
-AppUpdatesURL=https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases
+AppPublisherURL=https://github.com/Akulav/hyve
+AppSupportURL=https://github.com/Akulav/hyve/issues
+AppUpdatesURL=https://github.com/Akulav/hyve/releases
 VersionInfoCompany=Akulav
 VersionInfoCopyright=Made by Akulav
 VersionInfoProductName={#Name}
@@ -99,39 +91,28 @@ Filename: "{app}\hyve.exe"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: no
 ; an update started by the in-app updater: start the new version when the silent install is done
 Filename: "{app}\hyve.exe"; Parameters: "--after-update"; WorkingDir: "{app}"; Flags: nowait; Check: LaunchAfterUpdate
 
-[InstallDelete]
-; left over from HyOrchestrator (before 0.4)
-Type: files; Name: "{app}\hyorchestrator.exe"
-Type: files; Name: "{app}\hyorchestrator.exe.old"
-Type: files; Name: "{autoprograms}\{#OldName}.lnk"
-Type: files; Name: "{autoprograms}\{#OldName} (headless web UI).lnk"
-Type: files; Name: "{autodesktop}\{#OldName}.lnk"
-
 [UninstallDelete]
 Type: files; Name: "{app}\hyve.exe.old"
 
 [Code]
 // The data folder (instances, worlds, versions, backups): "data" next to the program, in the folder
-// chosen on the folder page. (Before 0.3 it was always %LOCALAPPDATA%\HyOrchestrator\data; the program
-// moves it here on its first start when both are on the same drive.)
+// chosen on the folder page.
 function DataDir(): String;
 begin
   Result := ExpandConstant('{app}\data');
-  if not DirExists(Result) then
-    Result := ExpandConstant('{localappdata}\{#Name}\data');
-  if not DirExists(Result) then
-    Result := ExpandConstant('{localappdata}\HyOrchestrator\data');
 end;
 
-// A running Hyve (or HyOrchestrator, before 0.4) from this folder is asked to close, then ended (it stops
-// its servers first when closed normally; the in-app updater has already stopped them).
+// A running Hyve from this folder is asked to close, then ended (it stops its servers first when closed
+// normally; the in-app updater has already stopped them).
 procedure StopRunning(Dir: String);
 var
   Code: Integer;
 begin
+  // the folder goes into a PowerShell '...' string: double any quote in it
+  StringChangeEx(Dir, '''', '''''', True);
   Exec('powershell.exe',
-       '-NoProfile -NonInteractive -Command "$p = Get-Process hyve, hyorchestrator -ErrorAction SilentlyContinue | ' +
-       'Where-Object { $_.Path -eq ''' + Dir + '\hyve.exe'' -or $_.Path -eq ''' + Dir + '\hyorchestrator.exe'' }; ' +
+       '-NoProfile -NonInteractive -Command "$p = Get-Process hyve -ErrorAction SilentlyContinue | ' +
+       'Where-Object { $_.Path -eq ''' + Dir + '\hyve.exe'' }; ' +
        '$p | ForEach-Object { $_.CloseMainWindow() | Out-Null }; ' +
        'if ($p) { Start-Sleep -Seconds 8 }; $p | Where-Object { -not $_.HasExited } | Stop-Process -Force"',
        '', SW_HIDE, ewWaitUntilTerminated, Code);

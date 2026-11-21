@@ -199,8 +199,8 @@ pub fn AboutPage(tick: u64) -> Element {
                 p { class: "version", "Version {VERSION}" }
                 p { class: "made-by big", "Made by " a { href: "https://github.com/Akulav", target: "_blank", rel: "noopener", "Akulav" } }
                 div { class: "row center",
-                    a { class: "btn ghost", href: "https://github.com/Akulav/hytale-minecraft-server-orchestrator", target: "_blank", rel: "noopener", Icon { name: "link" } "GitHub" }
-                    a { class: "btn ghost", href: "https://github.com/Akulav/hytale-minecraft-server-orchestrator/releases", target: "_blank", rel: "noopener", "Releases" }
+                    a { class: "btn ghost", href: "https://github.com/Akulav/hyve", target: "_blank", rel: "noopener", Icon { name: "link" } "GitHub" }
+                    a { class: "btn ghost", href: "https://github.com/Akulav/hyve/releases", target: "_blank", rel: "noopener", "Releases" }
                 }
             }
             div { class: "panel glass updates",

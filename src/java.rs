@@ -113,6 +113,16 @@ pub async fn require(state: &Shared) -> Result<PathBuf> {
     }
 }
 
+/// The JRE package in an Adoptium `assets/latest` answer: its download link and SHA-256 (lowercase).
+fn temurin_package(assets: &serde_json::Value, ext: &str) -> Option<(String, String)> {
+    assets.as_array()?.iter().find_map(|a| {
+        let p = &a["binary"]["package"];
+        let (link, sum, name) = (p["link"].as_str()?, p["checksum"].as_str()?, p["name"].as_str()?);
+        let ok = a["binary"]["image_type"].as_str() == Some("jre") && name.ends_with(&format!(".{ext}")) && link.starts_with("https://") && sum.len() == 64;
+        ok.then(|| (link.to_string(), sum.to_ascii_lowercase()))
+    })
+}
+
 fn adoptium_os_arch() -> Result<(&'static str, &'static str, &'static str)> {
     let os = if cfg!(windows) {
         "windows"
@@ -212,10 +222,19 @@ pub async fn install_major_task(state: Shared, task: String, major: u32) -> Resu
 /// Downloads Eclipse Temurin `major` (JRE) into `managed_dir(major)`.
 pub async fn install_major(state: &Shared, task: &str, major: u32) -> Result<PathBuf> {
     let (os, arch, ext) = adoptium_os_arch()?;
-    let url = format!("https://api.adoptium.net/v3/binary/latest/{major}/ga/{os}/{arch}/jre/hotspot/normal/eclipse");
+    let meta = format!("https://api.adoptium.net/v3/assets/latest/{major}/hotspot?os={os}&architecture={arch}&image_type=jre&vendor=eclipse");
+    let assets: serde_json::Value = state.http.get(&meta).send().await?.error_for_status()?.json().await.context("Adoptium's answer is not readable")?;
+    let (url, sha256) = temurin_package(&assets, ext).ok_or_else(|| anyhow!("Adoptium has no Temurin {major} JRE for {os}/{arch}"))?;
     state.task_log(task, format!("Downloading Temurin {major} JRE from {url}"));
     let archive = state.paths.tmp.join(format!("temurin-{major}.{ext}"));
     crate::download::to_file(state, task, &url, &archive).await?;
+    state.task_update(task, Some("Verifying the checksum…"), None);
+    let a1 = archive.clone();
+    let actual = tokio::task::spawn_blocking(move || crate::updater::sha256_file(&a1)).await??;
+    if actual != sha256 {
+        let _ = std::fs::remove_file(&archive);
+        bail!("the Java download doesn't match Adoptium's checksum - try again");
+    }
     state.task_update(task, Some("Extracting…"), None);
     let target = managed_dir(state, major);
     let a2 = archive.clone();
@@ -240,6 +259,18 @@ pub async fn install_major(state: &Shared, task: &str, major: u32) -> Result<Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_the_jre_package_with_its_checksum() {
+        let sum = "A".repeat(64);
+        let v = serde_json::json!([
+            {"binary": {"image_type": "jdk", "package": {"link": "https://x/jdk.zip", "checksum": sum, "name": "jdk.zip"}}},
+            {"binary": {"image_type": "jre", "package": {"link": "https://x/jre.zip", "checksum": sum, "name": "jre.zip"}}}
+        ]);
+        assert_eq!(temurin_package(&v, "zip"), Some(("https://x/jre.zip".into(), "a".repeat(64))));
+        assert_eq!(temurin_package(&v, "tar.gz"), None);
+        assert_eq!(temurin_package(&serde_json::json!({}), "zip"), None);
+    }
 
     #[test]
     fn parses_java_versions() {

@@ -640,6 +640,10 @@ pub fn send_command(state: &Shared, id: &str, command: &str) -> Result<()> {
     if cmd.is_empty() {
         return Ok(());
     }
+    // one command per call: a line break inside would smuggle in more commands
+    if cmd.chars().any(char::is_control) {
+        bail!("a command can't contain line breaks or control characters");
+    }
     let game = state.instance(id).map(|i| i.game).unwrap_or_default();
     let cmd = game_command(game, cmd);
     let tx = state.with_runtime(id, |r| r.stdin.clone()).ok_or_else(|| anyhow!("the server is not running"))?;

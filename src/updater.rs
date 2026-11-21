@@ -1,4 +1,4 @@
-//! In-app updates from the GitHub releases of Akulav/hytale-minecraft-server-orchestrator: checked 15 s after start
+//! In-app updates from the GitHub releases of Akulav/hyve: checked 15 s after start
 //! and every 6 hours (setting), or on demand (About → Check for updates).
 //!
 //! A release has exactly three programs - one per system, the same file for the first install and for
@@ -11,9 +11,6 @@
 //!   the same arguments. The first install is the same file installing itself (selfinstall.rs).
 //!
 //! A copy built on this computer (…/target/…) never replaces itself.
-//!
-//! Since 0.5 there are no other files: no macOS .dmg, no `-headless` Linux build and no copies under the
-//! pre-0.4 names (HyOrchestrator…). Copies that looked for those update by hand once.
 
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
@@ -25,7 +22,7 @@ use std::time::Duration;
 
 use crate::state::{Shared, VERSION, now_ms};
 
-pub const REPO: &str = "Akulav/hytale-minecraft-server-orchestrator";
+pub const REPO: &str = "Akulav/hyve";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 
 /// This build's release file.
@@ -162,6 +159,11 @@ async fn latest(state: &Shared) -> Result<Option<Release>> {
     Ok((newer(&rel.version, VERSION) && !rel.file.is_empty()).then_some(rel))
 }
 
+/// Release files are only ever downloaded from this repository's GitHub releases.
+fn from_our_releases(url: &str) -> bool {
+    url.strip_prefix(&format!("https://github.com/{REPO}/releases/download/")).is_some_and(|rest| !rest.is_empty() && !rest.contains(".."))
+}
+
 fn expected_hash(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|l| {
         let mut it = l.split_whitespace();
@@ -170,7 +172,7 @@ fn expected_hash(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+pub fn sha256_file(path: &Path) -> Result<String> {
     let mut f = std::fs::File::open(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -218,6 +220,9 @@ async fn install_inner(state: &Shared, task: &str, rel: &Release) -> Result<()> 
     }
     if rel.file.is_empty() || rel.sums.is_empty() {
         bail!("release {} has no {} with a checksum", rel.version, asset_name());
+    }
+    if !from_our_releases(&rel.file) || !from_our_releases(&rel.sums) {
+        bail!("release {} points outside {REPO}'s releases - nothing was installed", rel.version);
     }
     std::fs::create_dir_all(&state.paths.updates)?;
     let file = state.paths.updates.join(format!("{}-{}", rel.version, asset_name()));
@@ -360,6 +365,9 @@ mod tests {
         let sums = format!("{h}  hyve-linux-x64\r\nabc  Hyve-setup.exe\n");
         assert_eq!(expected_hash(&sums, "hyve-linux-x64").as_deref(), Some(h));
         assert_eq!(expected_hash(&sums, "Hyve-setup.exe"), None);
+        assert!(from_our_releases(&format!("https://github.com/{REPO}/releases/download/v1.0.0/hyve-linux-x64")));
+        assert!(!from_our_releases("https://evil.example/hyve-linux-x64"));
+        assert!(!from_our_releases(&format!("https://github.com/{REPO}/releases/download/")));
     }
 
     #[test]

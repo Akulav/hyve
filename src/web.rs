@@ -1,7 +1,7 @@
 //! The local web server (axum): the Dioxus LiveView UI (same UI in the desktop window and in a browser),
 //! static assets, mod uploads (drag & drop) and a small JSON status API.
 //!
-//! Every request needs the access token: `?token=…` once (it becomes a cookie) or the `hyo_token`
+//! Every request needs the access token: `?token=…` once (it becomes a cookie) or the `hyve_token`
 //! cookie. The token is in settings.json and printed in headless mode.
 
 use axum::{
@@ -18,7 +18,7 @@ use std::net::SocketAddr;
 
 use crate::state::{Shared, VERSION};
 
-const COOKIE: &str = "hyo_token";
+const COOKIE: &str = "hyve_token";
 const STYLE: &str = include_str!("../assets/style.css");
 const APP_JS: &str = include_str!("../assets/app.js");
 const LOGO: &str = include_str!("../assets/logo.svg");
@@ -69,8 +69,9 @@ async fn auth(State(web): State<Web>, Query(q): Query<HashMap<String, String>>, 
     if let Some(t) = q.get("token")
         && same(t, &token)
     {
-        // remember it in a cookie and drop it from the address bar
-        let mut resp = Redirect::to(req.uri().path()).into_response();
+        // remember it in a cookie and drop it from the address bar (a `//host` path would leave the site)
+        let path = req.uri().path();
+        let mut resp = Redirect::to(if path.starts_with("//") || path.contains('\\') { "/" } else { path }).into_response();
         let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
         resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
         return resp;
@@ -214,7 +215,7 @@ mod tests {
     #[test]
     fn reads_cookie_and_checks_origin() {
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, HeaderValue::from_static("a=1; hyo_token=abc; b=2"));
+        h.insert(header::COOKIE, HeaderValue::from_static("a=1; hyve_token=abc; b=2"));
         assert_eq!(cookie_token(&h).as_deref(), Some("abc"));
         h.insert(header::HOST, HeaderValue::from_static("127.0.0.1:7520"));
         assert!(same_origin(&h));
