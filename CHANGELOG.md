@@ -5,6 +5,30 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+### Added
+- **Server memory that fits your computer:** a new server's "Max RAM" starts at half of what's left after the
+  operating system and the servers already running (Hytale 4-8 GB, Minecraft 2-6 GB), instead of always 4 GB. The
+  form says how much RAM the computer has and how much can go to servers.
+- **A warning before memory runs out:** starting a server whose heap, with the ones already running, would need more
+  RAM than the computer has puts a note in its console.
+- **Finds more Java installs:** besides Java in Settings, Hyve's own, JAVA_HOME and PATH, it now looks where Java
+  installers and package managers put it (Adoptium, Oracle, Microsoft, Zulu, Corretto, BellSoft, Semeru, Scoop,
+  /usr/lib/jvm, /Library/Java/JavaVirtualMachines, Homebrew, SDKMAN, IntelliJ's ~/.jdks), newest version first.
+### Changed
+- **The look of Akulav's other apps** (AutoNode, AkulavBox): a blue-black background with #13161d / #1b1f28 layers,
+  the #5b9dff accent with white text on it, 16 px cards and 10 px controls. The window keeps the system's own title
+  bar (full-size Windows 11 buttons).
+- **Less work when idle:** with no server or task running, open windows and web panels no longer redraw once a second
+  for nothing. Each `java -version` check is remembered per Java file, so starting a server doesn't run every Java
+  on the computer again.
+### Security
+- **The web panel refuses to be framed** (`X-Frame-Options: DENY`, `frame-ancestors 'none'`), sends no Referer (the
+  one-time `?token=` link can't leak through a link on the page), `nosniff`, and `no-store` for the page and the
+  locked screen.
+- **Guessing the access link is throttled:** an address that sends 20 wrong tokens within 10 minutes gets "429 Too
+  Many Requests" until the 10 minutes are up. The desktop window's own local connection is never locked out.
+
 ## [0.8.0] - 2026-11-21
 ### Changed
 - **Everything fits on one screen** in a maximized window: Settings is split into tabs (Account, Java, Web access,

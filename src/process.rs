@@ -217,6 +217,10 @@ async fn start_inner(state: &Shared, id: &str) -> Result<()> {
         Some(prev)
     });
     let Some(prev) = claimed else { bail!("{} is already running", inst.name) };
+    let total = crate::sizing::total_ram_mb(state);
+    if let Some(w) = crate::sizing::overcommit_warning(total, crate::sizing::committed_heap_mb(state, Some(id)), inst.max_memory_mb as u64) {
+        state.system_log(id, w);
+    }
     state.notify();
     let result = start_claimed(state, id, &inst).await;
     if result.is_err() {

@@ -22,6 +22,7 @@ mod minecraft;
 mod net;
 mod process;
 mod selfinstall;
+mod sizing;
 mod state;
 mod telemetry;
 mod ui;

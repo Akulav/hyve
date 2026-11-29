@@ -3,6 +3,11 @@
 //!
 //! Every request needs the access token: `?token=…` once (it becomes a cookie) or the `hyve_token`
 //! cookie. The token is in settings.json and printed in headless mode.
+//!
+//! Every response carries security headers (no framing → no clickjacking, no MIME sniffing, no
+//! Referer, so the one-time `?token=` URL can't leak to a site a page links to). An address that
+//! sends 20 wrong tokens within 10 minutes is answered with 429 until the window ends (except loopback,
+//! the desktop window's own connection).
 
 use axum::{
     Router,
@@ -14,7 +19,8 @@ use axum::{
 };
 use dioxus_liveview::LiveViewPool;
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::time::{Duration, Instant};
 
 use crate::state::{Shared, VERSION};
 
@@ -42,7 +48,63 @@ pub fn router(state: Shared) -> Router {
         .route("/assets/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], APP_JS) }))
         .route("/assets/logo.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], LOGO) }))
         .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], LOGO) }))
+        .layer(middleware::from_fn(security_headers))
         .with_state(web)
+}
+
+/// Headers for every response. LiveView's glue is an inline script, so `script-src` isn't
+/// restricted; framing, plugins, `<base>` and foreign form targets are.
+async fn security_headers(req: Request, next: Next) -> Response {
+    let html = req.uri().path() == "/";
+    let mut resp = next.run(req).await;
+    let no_store = html || resp.status() == StatusCode::UNAUTHORIZED;
+    let h = resp.headers_mut();
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"),
+    );
+    if no_store {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    resp
+}
+
+const FAIL_WINDOW: Duration = Duration::from_secs(600);
+const FAIL_LIMIT: u32 = 20;
+
+/// Wrong-token counts per client address (only ever grows to the number of addresses that guessed).
+fn failures() -> &'static parking_lot::Mutex<HashMap<IpAddr, (u32, Instant)>> {
+    static F: std::sync::OnceLock<parking_lot::Mutex<HashMap<IpAddr, (u32, Instant)>>> = std::sync::OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// Loopback is never blocked: it's the desktop window's own connection, and any local program could
+/// otherwise lock it out by guessing on purpose.
+fn blocked(ip: IpAddr) -> bool {
+    if ip.is_loopback() {
+        return false;
+    }
+    let f = failures().lock();
+    f.get(&ip).is_some_and(|(n, since)| *n >= FAIL_LIMIT && since.elapsed() < FAIL_WINDOW)
+}
+
+fn record_failure(ip: IpAddr) {
+    let mut f = failures().lock();
+    if f.len() > 10_000 {
+        f.retain(|_, (_, since)| since.elapsed() < FAIL_WINDOW);
+    }
+    let e = f.entry(ip).or_insert((0, Instant::now()));
+    if e.1.elapsed() >= FAIL_WINDOW {
+        *e = (0, Instant::now());
+    }
+    e.0 += 1;
+}
+
+fn client_ip(req: &Request) -> Option<IpAddr> {
+    req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
 }
 
 fn cookie_token(headers: &HeaderMap) -> Option<String> {
@@ -65,6 +127,10 @@ fn same_origin(headers: &HeaderMap) -> bool {
 }
 
 async fn auth(State(web): State<Web>, Query(q): Query<HashMap<String, String>>, req: Request, next: Next) -> Response {
+    let ip = client_ip(&req);
+    if ip.is_some_and(blocked) {
+        return (StatusCode::TOO_MANY_REQUESTS, "too many wrong access links; try again in a few minutes").into_response();
+    }
     let token = web.state.settings.read().web_token.clone();
     if let Some(t) = q.get("token")
         && same(t, &token)
@@ -76,8 +142,15 @@ async fn auth(State(web): State<Web>, Query(q): Query<HashMap<String, String>>, 
         resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
         return resp;
     }
-    let ok = cookie_token(req.headers()).is_some_and(|c| same(&c, &token));
+    let cookie = cookie_token(req.headers());
+    let ok = cookie.as_deref().is_some_and(|c| same(c, &token));
     if !ok {
+        // only actual guesses count: a first visit without any token isn't one
+        if (q.contains_key("token") || cookie.is_some())
+            && let Some(ip) = ip
+        {
+            record_failure(ip);
+        }
         return (StatusCode::UNAUTHORIZED, Html(locked_page())).into_response();
     }
     if !same_origin(req.headers()) {
@@ -196,7 +269,7 @@ pub async fn serve(state: Shared, host: std::net::IpAddr, port: u16) -> anyhow::
                 let addr = listener.local_addr()?;
                 let app = router(state.clone());
                 state.rt.spawn(async move {
-                    if let Err(e) = axum::serve(listener, app.into_make_service()).await {
+                    if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await {
                         crate::logln(&format!("[web] server stopped: {e}"));
                     }
                 });
@@ -224,5 +297,23 @@ mod tests {
         h.insert(header::ORIGIN, HeaderValue::from_static("http://evil.example"));
         assert!(!same_origin(&h));
         assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
+    }
+
+    #[test]
+    fn repeated_wrong_tokens_block_that_address_only() {
+        let ip: IpAddr = "203.0.113.77".parse().unwrap();
+        let other: IpAddr = "203.0.113.78".parse().unwrap();
+        for _ in 0..FAIL_LIMIT - 1 {
+            record_failure(ip);
+        }
+        assert!(!blocked(ip));
+        record_failure(ip);
+        assert!(blocked(ip));
+        assert!(!blocked(other));
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
+        for _ in 0..FAIL_LIMIT * 2 {
+            record_failure(local);
+        }
+        assert!(!blocked(local), "the desktop window's loopback connection is never locked out");
     }
 }

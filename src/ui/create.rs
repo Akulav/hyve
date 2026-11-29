@@ -8,7 +8,7 @@ use crate::instance::{self, NewInstance, NewMinecraft};
 use crate::mcprops::{DIFFICULTIES, GAMEMODES, LEVEL_TYPES};
 use crate::state::{Game, Loader};
 
-const MEMS: [u32; 7] = [2048, 3072, 4096, 6144, 8192, 12288, 16384];
+const MEMS: [u32; 7] = crate::sizing::HEAP_CHOICES;
 
 #[component]
 pub fn CreatePage(nav: Signal<Page>, tick: u64) -> Element {
@@ -46,11 +46,14 @@ fn HytaleForm(nav: Signal<Page>, tick: u64) -> Element {
     let first_version = versions.first().map(|v| v.version.clone()).unwrap_or_default();
     let first_patchline = versions.first().map(|v| v.patchline.clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| "release".into());
     let suggested_port = instance::suggest_port(&state, Game::Hytale);
+    // the default heap follows this computer's RAM and what running servers already use
+    let (total_ram, committed) = (crate::sizing::total_ram_mb(&state), crate::sizing::committed_heap_mb(&state, None));
+    let ram_hint = crate::sizing::ram_hint(total_ram, committed);
     let mut name = use_signal(move || format!("Server {}", count + 1));
     let mut version = use_signal(move || first_version.clone());
     let mut patchline = use_signal(move || first_patchline.clone());
     let mut port = use_signal(move || suggested_port.to_string());
-    let mut memory = use_signal(|| 4096u32);
+    let mut memory = use_signal(move || crate::sizing::recommended_heap_mb(Game::Hytale, total_ram, committed));
     let mut seed = use_signal(String::new);
     let mut offline = use_signal(|| false);
     let st = state.clone();
@@ -90,6 +93,7 @@ fn HytaleForm(nav: Signal<Page>, tick: u64) -> Element {
                     select { class: "input", onchange: move |e| if let Ok(v) = e.value().parse() { memory.set(v) },
                         for m in MEMS { option { key: "{m}", value: "{m}", selected: m == memory(), "{m / 1024} GB" } }
                     }
+                    if !ram_hint.is_empty() { small { class: "muted", "{ram_hint}" } }
                 }
             }
             label { class: "field", span { "World seed" }
@@ -140,7 +144,9 @@ fn MinecraftForm(nav: Signal<Page>, tick: u64) -> Element {
     let mut loader_version = use_signal(String::new);
     let mut snapshots = use_signal(|| false);
     let mut port = use_signal(move || suggested_port.to_string());
-    let mut memory = use_signal(|| 4096u32);
+    let (total_ram, committed) = (crate::sizing::total_ram_mb(&state), crate::sizing::committed_heap_mb(&state, None));
+    let ram_hint = crate::sizing::ram_hint(total_ram, committed);
+    let mut memory = use_signal(move || crate::sizing::recommended_heap_mb(Game::Minecraft, total_ram, committed));
     let mut seed = use_signal(String::new);
     let mut level_type = use_signal(|| "minecraft:normal".to_string());
     let mut gamemode = use_signal(|| "survival".to_string());
@@ -217,6 +223,7 @@ fn MinecraftForm(nav: Signal<Page>, tick: u64) -> Element {
                     select { class: "input", onchange: move |e| if let Ok(v) = e.value().parse() { memory.set(v) },
                         for m in MEMS { option { key: "{m}", value: "{m}", selected: m == memory(), "{m / 1024} GB" } }
                     }
+                    if !ram_hint.is_empty() { small { class: "muted", "{ram_hint}" } }
                 }
             }
             div { class: "row",

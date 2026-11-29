@@ -29,7 +29,74 @@ fn candidates(state: &Shared) -> Vec<PathBuf> {
         out.push(Path::new(&home).join("bin").join(exe_name()));
     }
     out.push(PathBuf::from(exe_name()));
+    // Javas installed the usual ways that aren't on PATH (newest-looking first)
+    out.extend(installed_javas());
     out
+}
+
+/// Folders where Java installers and package managers put their JDKs/JREs.
+fn install_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let home = dirs::home_dir();
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+            if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+                for vendor in ["Eclipse Adoptium", "Java", "Microsoft", "Zulu", "Amazon Corretto", "BellSoft", "Semeru", "Programs\\Eclipse Adoptium"] {
+                    roots.push(base.join(vendor));
+                }
+            }
+        }
+        if let Some(h) = &home {
+            roots.push(h.join("scoop").join("apps"));
+        }
+    } else if cfg!(target_os = "macos") {
+        roots.push(PathBuf::from("/Library/Java/JavaVirtualMachines"));
+        if let Some(h) = &home {
+            roots.push(h.join("Library/Java/JavaVirtualMachines"));
+        }
+        roots.push(PathBuf::from("/opt/homebrew/opt"));
+    } else {
+        roots.push(PathBuf::from("/usr/lib/jvm"));
+        roots.push(PathBuf::from("/opt/java"));
+        roots.push(PathBuf::from("/opt"));
+    }
+    if let Some(h) = &home {
+        roots.push(h.join(".sdkman/candidates/java"));
+        roots.push(h.join(".jdks")); // IntelliJ downloads
+    }
+    roots
+}
+
+/// `bin/java` of every JDK/JRE in [`install_roots`] (one folder per Java, up to three levels deep,
+/// e.g. `…/jdk-25/Contents/Home/bin`), sorted so higher version-looking names come first.
+fn installed_javas() -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for root in install_roots() {
+        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+        for e in rd.flatten() {
+            let dir = e.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            for sub in [dir.clone(), dir.join("current"), dir.join("Contents").join("Home"), dir.join("libexec").join("openjdk.jdk").join("Contents").join("Home")] {
+                let java = sub.join("bin").join(exe_name());
+                if java.is_file() && !found.contains(&java) {
+                    found.push(java);
+                    break;
+                }
+            }
+        }
+    }
+    // "jdk-25.0.1" before "jdk-21": compare the first number in the folder names, newest first
+    let key = |p: &PathBuf| {
+        p.components()
+            .rev()
+            .filter_map(|c| c.as_os_str().to_str())
+            .find_map(|s| s.split(|c: char| !c.is_ascii_digit()).find(|n| !n.is_empty()).and_then(|n| n.parse::<u32>().ok()))
+            .unwrap_or(0)
+    };
+    found.sort_by_key(|p| std::cmp::Reverse(key(p)));
+    found
 }
 
 /// Finds `bin/java` below `dir` (a Temurin archive extracts to `jdk-25…/bin` or `…/Contents/Home/bin`).
@@ -61,7 +128,29 @@ pub fn parse_major(version_output: &str) -> Option<u32> {
     if first == 1 { c.get(2).and_then(|m| m.as_str().parse().ok()) } else { Some(first) }
 }
 
+/// `java -version` results, kept per file and its modification time: starting a server shouldn't
+/// re-run every Java on the machine each time.
+type ProbeCache = parking_lot::Mutex<std::collections::HashMap<PathBuf, (Option<std::time::SystemTime>, String, u32)>>;
+
 async fn probe(path: &Path) -> Result<(String, u32)> {
+    static CACHE: std::sync::OnceLock<ProbeCache> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    // bare "java" (PATH) can change underneath us: only real files are cached
+    let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    if mtime.is_some()
+        && let Some((t, v, m)) = cache.lock().get(path)
+        && *t == mtime
+    {
+        return Ok((v.clone(), *m));
+    }
+    let (version, major) = probe_uncached(path).await?;
+    if mtime.is_some() {
+        cache.lock().insert(path.to_path_buf(), (mtime, version.clone(), major));
+    }
+    Ok((version, major))
+}
+
+async fn probe_uncached(path: &Path) -> Result<(String, u32)> {
     let mut cmd = std::process::Command::new(path);
     cmd.arg("-version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     crate::process::no_window(&mut cmd);

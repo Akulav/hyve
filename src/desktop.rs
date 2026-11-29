@@ -83,7 +83,7 @@ pub fn run(state: Shared, url: String) -> ! {
     let origin = url.split('/').take(3).collect::<Vec<_>>().join("/");
     let builder = WebViewBuilder::new()
         .with_url(&url)
-        .with_background_color((12, 14, 22, 255))
+        .with_background_color((10, 12, 17, 255))
         .with_devtools(cfg!(debug_assertions))
         .with_navigation_handler(move |target| {
             let ours = target.starts_with(&origin) || target.starts_with("about:") || target.starts_with("data:");

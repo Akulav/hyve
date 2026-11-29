@@ -77,7 +77,8 @@ src/
   versions.rs   version cache, Hytale Downloader CLI, launcher import, zip/folder import
   backup.rs     world + mods zips, restore (safety backup first)
   actions.rs    background tasks: 1-click update, version switch, backup/restore, downloads, Java install
-  java.rs       Java 25 detection, Temurin 25 install (Adoptium API)
+  java.rs       Java detection (setting, managed copies, JAVA_HOME, PATH, then vendor/package-manager folders; `java -version` cached per file), Temurin install (Adoptium API)
+  sizing.rs     RAM-aware default heap for new servers, over-commit warning at start (the JVM sizes its own threads)
   account.rs    Hytale account: device-code sign-in once (client hytale-server), refresh-token rotation (saved
                 under a lock), game session per server start → HYTALE_SERVER_SESSION/IDENTITY_TOKEN + --owner-uuid
   login.rs      parses sign-in prompts (downloader + server console) for the LoginCard; auto-open in desktop mode
@@ -85,7 +86,7 @@ src/
   telemetry.rs  2 s sampler (sysinfo): machine + per-server CPU/RAM/players history
   updater.rs    GitHub releases check, SHA-256 verified install, Windows setup / Unix swap + relaunch
   archive.rs    zip extract/pack, tree copy; download.rs HTTP download with task progress
-assets/         style.css (Windows 11 dark theme: tokens in the first :root, spacing scale in the second), app.js (drag & drop uploads, connection hint), logo.svg, icons
+assets/         style.css (dark theme in the tokens shared by Akulav's apps, from auto-node's app.css: tokens in the first :root, spacing scale in the second), app.js (drag & drop uploads, connection hint), logo.svg, icons
 installer/      hyve.iss, Info.plist
 scripts/        bump-version.ps1, make-icons.ps1
 ```
@@ -142,6 +143,8 @@ scripts/        bump-version.ps1, make-icons.ps1
 - LiveView appends the app next to the `.boot` placeholder in `#main` (CSS hides it). `app.js` must load **before**
   the LiveView glue (it wraps `WebSocket` for the connection hint).
 - Don't reuse the `.input` CSS class for non-inputs (log lines use `ln cmd`).
+- Web panel: every response gets security headers (`web::security_headers`); 20 wrong tokens / 10 min per address → 429 (loopback exempt).
+- The desktop window stays tao + wry showing the LiveView UI (native title bar = full-size Windows 11 caption buttons). A GPUI rewrite was assessed in 2026-11 and deferred: it would be a second, native copy of the whole UI next to the web panel.
 - Branding: "Made by Akulav" in the sidebar, About, headless banner, exe/setup version info, Info.plist.
 - Windows release builds use the GUI subsystem; `attach_console()` makes `--headless/--version/--help` print.
 

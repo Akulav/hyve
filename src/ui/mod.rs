@@ -100,7 +100,11 @@ pub fn App() -> Element {
         async move {
             let mut rx = st.subscribe();
             loop {
-                let _ = tokio::time::timeout(Duration::from_millis(1000), rx.changed()).await;
+                let changed = tokio::time::timeout(Duration::from_millis(1000), rx.changed()).await.is_ok();
+                // the once-a-second refresh is for uptimes and task timers: skip it when nothing runs
+                if !changed && !st.runtimes.read().values().any(|r| r.status.is_active()) && st.tasks.read().iter().all(|t| t.ended_at.is_some()) {
+                    continue;
+                }
                 // coalesce bursts of console output into one render
                 tokio::time::sleep(Duration::from_millis(120)).await;
                 rx.borrow_and_update();
