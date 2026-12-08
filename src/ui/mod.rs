@@ -246,7 +246,7 @@ fn Sidebar(nav: Signal<Page>, tick: u64) -> Element {
                     }
                 }
                 if can_sign_out {
-                    button { class: "web-link", title: "Sign out of this browser", "data-logout": "1", Icon { name: "logout" } "Sign out" }
+                    button { class: "web-link quiet", title: "Sign out of this browser", "data-logout": "1", Icon { name: "logout" } "Sign out" }
                 }
                 div { class: "made-by", "v{VERSION} · Made by Akulav" }
             }

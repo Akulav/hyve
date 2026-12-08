@@ -120,6 +120,31 @@ pub fn walk_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Total size and number of files below `dir`, remembered for 30 seconds. The UI re-renders every couple of
+/// seconds while it is open, and a world can hold thousands of region / chunk files: walking them on every
+/// render kept the disk busy for nothing.
+pub fn tree_stats_cached(dir: &Path) -> (u64, usize) {
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+    type Cache = parking_lot::Mutex<HashMap<PathBuf, (Instant, u64, usize)>>;
+    static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
+    const FRESH: Duration = Duration::from_secs(30);
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some((at, size, count)) = cache.lock().get(dir)
+        && at.elapsed() < FRESH
+    {
+        return (*size, *count);
+    }
+    let files = walk_files(dir);
+    let size = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+    let mut c = cache.lock();
+    if c.len() > 500 {
+        c.retain(|_, (at, _, _)| at.elapsed() < FRESH);
+    }
+    c.insert(dir.to_path_buf(), (Instant::now(), size, files.len()));
+    (size, files.len())
+}
+
 /// Copies the tree `src` into `dst` (overwriting files), with progress over bytes.
 pub fn copy_tree(src: &Path, dst: &Path, mut progress: impl FnMut(f32)) -> Result<()> {
     let files = walk_files(src);

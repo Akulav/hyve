@@ -105,6 +105,14 @@
     var z = zoneFor(e.target) || document.querySelector("[data-dropzone]");
     if (z) send(z.getAttribute("data-dropzone"), z.getAttribute("data-instance"), e.dataTransfer.files);
   });
+  // Dioxus's script cancels clicks on file inputs at the window and asks the desktop host for a native dialog,
+  // which a browser (or this LiveView page) never answers: keep our upload inputs' clicks from reaching it, so the
+  // browser's own file picker opens.
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (t && t.matches && t.matches("input[type=file][data-upload]")) e.stopPropagation();
+  });
+
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (t && t.matches && t.matches("input[type=file][data-upload]")) {

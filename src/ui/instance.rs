@@ -163,7 +163,7 @@ fn Overview(id: String, tick: u64, tab: Signal<Tab>) -> Element {
     let s_acc = state.clone();
     let (s1, s2, i1, i2) = (state.clone(), state.clone(), id.clone(), id.clone());
     let hytale = inst.game == Game::Hytale;
-    let worlds = if hytale { instance::list_worlds(&state, &id).len() } else { crate::minecraft::list_worlds(&state, &id).iter().filter(|w| !w.pending).count() };
+    let worlds = if hytale { instance::world_count(&state, &id) } else { crate::minecraft::world_count(&state, &id) };
     let mods = instance::list_mods(&state, &id).iter().filter(|m| m.enabled).count();
     let online_mode = if hytale { !inst.offline_auth } else { crate::minecraft::load_properties(&state, &id).get("online-mode") != Some("false") };
     let connect_hint = match inst.game {
@@ -214,13 +214,13 @@ fn Overview(id: String, tick: u64, tab: Signal<Tab>) -> Element {
         }
         div { class: "stats",
             Stat { icon: "cpu", label: "CPU", value: format!("{cpu:.1}%"), sub: "of the whole machine", Spark { values: cpu_hist, max: 100.0, class: "violet" } }
-            Stat { icon: "ram", label: "RAM", value: if ram > 0 { format!("{:.2} GB", ram as f32 / 1024.0) } else { "-".to_string() }, sub: format!("max {} GB (-Xmx)", inst.max_memory_mb / 1024),
+            Stat { icon: "ram", label: "RAM", value: if ram > 0 { format!("{:.2} GB", ram as f32 / 1024.0) } else { "—".to_string() }, sub: format!("max {} GB (-Xmx)", inst.max_memory_mb / 1024),
                 Spark { values: ram_hist, max: inst.max_memory_mb as f32 * 1.15, class: "cyan" }
             }
             Stat { icon: "users", label: "Players", value: format!("{}", players.len()), sub: if players.is_empty() { "nobody online".to_string() } else { players.join(", ") },
                 Spark { values: pl_hist, max: 0.0, class: "green" }
             }
-            Stat { icon: "clock", label: "Uptime", value: uptime.unwrap_or_else(|| "-".into()), sub: status.label().to_string(),
+            Stat { icon: "clock", label: "Uptime", value: uptime.unwrap_or_else(|| "—".into()), sub: status.label().to_string(),
                 div { class: "foot-meter", Meter { value: if status == Status::Running { 1.0 } else if status.is_active() { 0.5 } else { 0.0 }, class: "green" } }
             }
         }
@@ -372,7 +372,7 @@ fn Worlds(id: String, tick: u64) -> Element {
                         for w in worlds {
                             {
                                 let (s2, s3, i2, i3, n2, n3) = (state.clone(), state.clone(), id.clone(), id.clone(), w.name.clone(), w.name.clone());
-                                let seed_text = w.seed.map(|s| s.to_string()).unwrap_or_else(|| "-".into());
+                                let seed_text = w.seed.map(|s| s.to_string()).unwrap_or_else(|| "—".into());
                                 let pvp = w.pvp.unwrap_or(false);
                                 rsx! {
                                     tr { key: "{w.name}",
@@ -632,8 +632,8 @@ fn Backups(id: String, tick: u64) -> Element {
                             rsx! {
                                 tr { key: "{b.file}",
                                     td { b { "{when}" } if !b.label.is_empty() { span { class: "pill sm", "{b.label}" } } }
-                                    td { class: "muted mono small", "{b.file}" }
-                                    td { class: "muted", "{human_bytes(b.size)}" }
+                                    td { class: "muted mono small file", title: "{b.file}", "{b.file}" }
+                                    td { class: "muted nowrap", "{human_bytes(b.size)}" }
                                     td { class: "right nowrap",
                                         ConfirmButton { label: "Restore", confirm: "Replace the current world + mods?", class: "sm", disabled: running || busy,
                                             onconfirm: move |_| toast.result(actions::restore(&s2, &i2, f2.clone()), "Restore started")

@@ -110,7 +110,7 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
                                             td { class: "muted", "{v.source}" }
                                             td { class: "muted", "{human_bytes(v.size)}" }
                                             td { class: "muted small", "{when}" }
-                                            td { class: "small", if used.is_empty() { span { class: "muted", "-" } } else { "{used}" } }
+                                            td { class: "small", if used.is_empty() { span { class: "muted", "—" } } else { "{used}" } }
                                             td { class: "right",
                                                 ConfirmButton { label: "Delete", confirm: "Delete this version?", class: "sm ghost danger-text", disabled: !users.is_empty(),
                                                     onconfirm: move |_| toast.result(versions::delete(&st, &ver), "Version deleted")

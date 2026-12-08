@@ -20,6 +20,7 @@ use axum::{
     routing::{get, post},
 };
 use dioxus_liveview::LiveViewPool;
+use tower_http::compression::CompressionLayer;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -42,7 +43,7 @@ struct Web {
 pub fn router(state: Shared) -> Router {
     let web = Web { state, pool: LiveViewPool::new() };
     Router::new()
-        .route("/", get(index))
+        .route("/", get(index).layer(CompressionLayer::new()))
         .route("/ws", get(ws))
         .route("/api/status", get(status))
         .route("/api/instances/{id}/mods", post(upload_mods).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)))
@@ -52,19 +53,29 @@ pub fn router(state: Shared) -> Router {
         .route("/login", post(login))
         .route("/setup", post(setup))
         .route("/logout", post(logout))
-        .route("/assets/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
-        .route("/assets/app.js", get(|| async { asset("text/javascript; charset=utf-8", APP_JS) }))
-        .route("/assets/logo.svg", get(|| async { asset("image/svg+xml", LOGO) }))
-        .route("/favicon.ico", get(|| async { asset("image/svg+xml", LOGO) }))
+        .route("/assets/style.css", get(|h: HeaderMap| async move { asset(&h, "text/css; charset=utf-8", STYLE) }).layer(CompressionLayer::new()))
+        .route("/assets/app.js", get(|h: HeaderMap| async move { asset(&h, "text/javascript; charset=utf-8", APP_JS) }).layer(CompressionLayer::new()))
+        .route("/assets/logo.svg", get(|h: HeaderMap| async move { asset(&h, "image/svg+xml", LOGO) }))
+        .route("/favicon.ico", get(|h: HeaderMap| async move { asset(&h, "image/svg+xml", LOGO) }))
         .layer(middleware::from_fn(security_headers))
         .with_state(web)
 }
 
 /// Assets are built into the program. `no-cache` makes browsers and proxies (Cloudflare caches `.js` / `.css`
 /// for hours by default) ask again, so an update's new script is used at once; the pages also link them with
-/// `?v=<version>`, which gets past copies cached before this header existed.
-fn asset(content_type: &'static str, body: &'static str) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache")], body)
+/// `?v=<version>`, which gets past copies cached before this header existed. Asking again is cheap: the ETag
+/// (a hash of the content) answers an unchanged file with 304 and no body.
+fn asset(headers: &HeaderMap, content_type: &'static str, body: &'static str) -> Response {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(body.as_bytes());
+    let etag = format!("\"{}\"", digest.iter().take(10).map(|b| format!("{b:02x}")).collect::<String>());
+    let fresh = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|t| t.trim().trim_start_matches("W/") == etag));
+    let etag = HeaderValue::from_str(&etag).unwrap();
+    let cache = (header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    if fresh {
+        return (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), cache]).into_response();
+    }
+    ([(header::CONTENT_TYPE, HeaderValue::from_static(content_type)), (header::ETAG, etag), cache], body).into_response()
 }
 
 /// Headers for every response. LiveView's glue is an inline script, so `script-src` isn't

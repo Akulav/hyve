@@ -386,13 +386,18 @@ pub struct McWorld {
     pub pending: bool,
 }
 
+/// How many generated worlds there are (without reading them, for the overview).
+pub fn world_count(state: &Shared, id: &str) -> usize {
+    world_dirs(&state.paths.server_dir(id)).len()
+}
+
 pub fn list_worlds(state: &Shared, id: &str) -> Vec<McWorld> {
     let dir = state.paths.server_dir(id);
     let active = load_properties(state, id).get("level-name").filter(|s| !s.is_empty()).unwrap_or("world").to_string();
     let mut out: Vec<McWorld> = world_dirs(&dir)
         .into_iter()
         .map(|name| {
-            let size = crate::archive::walk_files(&dir.join(&name)).iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
+            let (size, _) = crate::archive::tree_stats_cached(&dir.join(&name));
             McWorld { active: name == active, name, size, pending: false }
         })
         .collect();

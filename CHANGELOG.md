@@ -5,6 +5,20 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-08
+### Fixed
+- **"Choose a file" did nothing** (backup import, and "choose files" on the Mods tab): Dioxus's page script cancels
+  clicks on file inputs to ask a desktop host for a native dialog, which a browser never answers. Hyve's upload
+  inputs now keep their clicks to themselves, so the browser's file picker opens.
+### Changed
+- **Faster web panel:** pages and their script and style are gzip-compressed (a first load is about 21 KB instead of
+  87 KB), and reloads get "not modified" answers for unchanged files instead of downloading them again. World sizes
+  are counted at most every 30 seconds instead of on every refresh of the page: with a large world the panel no
+  longer walks thousands of region files every two seconds, and the overview counts worlds without reading them.
+- **Design polish:** a stopped server shows "—" and a faint dotted chart instead of hyphens and an empty frame; a
+  quieter Sign out; long backup file names stay on one line; keyboard focus is visible; a softer sign-in page;
+  motion is turned off for people who ask their system for reduced motion.
+
 ## [0.12.1] - 2026-12-08
 ### Fixed
 - **Backup import did nothing behind Cloudflare:** Cloudflare kept serving the previous version's script for hours,

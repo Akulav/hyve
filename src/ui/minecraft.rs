@@ -43,7 +43,7 @@ pub fn McWorlds(id: String, tick: u64) -> Element {
                                                 button { class: "btn sm", onclick: move |_| toast.result(minecraft::set_active_world(&s2, &i2, &n2), &format!("{n2} is the active world{applies}")), "Make active" }
                                             }
                                         }
-                                        td { if w.pending { "-" } else { "{human_bytes(w.size)}" } }
+                                        td { if w.pending { "—" } else { "{human_bytes(w.size)}" } }
                                         td { class: "right",
                                             if !w.pending {
                                                 ConfirmButton { label: "Delete", confirm: "Delete this world for good?", class: "sm ghost danger-text", disabled: running,
@@ -289,7 +289,7 @@ pub fn McSoftware(id: String, tick: u64) -> Element {
             h3 { "Server software" }
             div { class: "kv",
                 span { "Installed" } b { if installed { "{current}" } else { "not yet" } }
-                span { "Java" } b { if inst.java_major > 0 { "Java {inst.java_major}" } else { "-" } }
+                span { "Java" } b { if inst.java_major > 0 { "Java {inst.java_major}" } else { "—" } }
             }
             div { class: "row",
                 label { class: "field grow", span { "Software" }

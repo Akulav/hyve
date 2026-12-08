@@ -268,6 +268,11 @@ fn worlds_dir(state: &Shared, id: &str) -> PathBuf {
     state.paths.server_dir(id).join("universe").join("worlds")
 }
 
+/// How many worlds there are (without reading them, for the overview).
+pub fn world_count(state: &Shared, id: &str) -> usize {
+    std::fs::read_dir(worlds_dir(state, id)).map(|rd| rd.flatten().filter(|e| e.path().is_dir()).count()).unwrap_or(0)
+}
+
 pub fn list_worlds(state: &Shared, id: &str) -> Vec<WorldInfo> {
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir(worlds_dir(state, id)) {
@@ -276,13 +281,13 @@ pub fn list_worlds(state: &Shared, id: &str) -> Vec<WorldInfo> {
                 continue;
             }
             let cfg: serde_json::Value = std::fs::read_to_string(e.path().join("config.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let files = crate::archive::walk_files(&e.path());
+            let (size, files) = crate::archive::tree_stats_cached(&e.path());
             out.push(WorldInfo {
                 name: e.file_name().to_string_lossy().to_string(),
                 seed: cfg["Seed"].as_i64(),
                 pvp: cfg["IsPvpEnabled"].as_bool(),
-                size: files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum(),
-                pending: files.len() <= 1,
+                size,
+                pending: files <= 1,
             });
         }
     }

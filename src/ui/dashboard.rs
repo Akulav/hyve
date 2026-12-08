@@ -169,11 +169,11 @@ fn InstanceCard(id: String, nav: Signal<Page>, tick: u64) -> Element {
                 r.cpu,
                 r.ram_mb,
                 r.players.len(),
-                r.started_at.map(|s| human_duration(now_ms() - s)).unwrap_or_else(|| "-".into()),
+                r.started_at.map(|s| human_duration(now_ms() - s)).unwrap_or_else(|| "—".into()),
                 r.history.iter().map(|s| s.ram_mb as f32).collect::<Vec<_>>(),
                 r.needs_auth,
             ),
-            None => (Status::Stopped, 0.0, 0, 0, "-".into(), Vec::new(), false),
+            None => (Status::Stopped, 0.0, 0, 0, "—".into(), Vec::new(), false),
         }
     };
     let busy = state.running_task_for(&id);
@@ -181,8 +181,8 @@ fn InstanceCard(id: String, nav: Signal<Page>, tick: u64) -> Element {
     let status_css = status.css();
     let status_label = status.label();
     let max_ram = inst.max_memory_mb as f32;
-    let ram_label = if ram > 0 { format!("{:.1} GB", ram as f32 / 1024.0) } else { "-".into() };
-    let cpu_label = if status.is_active() { format!("{cpu:.0}%") } else { "-".into() };
+    let ram_label = if ram > 0 { format!("{:.1} GB", ram as f32 / 1024.0) } else { "—".into() };
+    let cpu_label = if status.is_active() { format!("{cpu:.0}%") } else { "—".into() };
     let note = if auth {
         Some(("warn", "key", "Needs a Hytale sign-in".to_string()))
     } else {
