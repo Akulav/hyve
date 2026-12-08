@@ -1,31 +1,34 @@
 //! The local web server (axum): the Dioxus LiveView UI (same UI in the desktop window and in a browser),
 //! static assets, mod uploads (drag & drop) and a small JSON status API.
 //!
-//! Every request needs the access token: `?token=…` once (it becomes a cookie) or the `hyve_token`
-//! cookie. The token is in settings.json and printed in headless mode.
+//! Signing in: a password (`auth`), then a session cookie. The very first visitor picks the password with
+//! the one-time setup code Hyve prints in its log. The desktop window uses its private `?token=` link
+//! instead, which is only honoured from this computer.
 //!
 //! Every response carries security headers (no framing → no clickjacking, no MIME sniffing, no
-//! Referer, so the one-time `?token=` URL can't leak to a site a page links to). An address that
-//! sends 20 wrong tokens within 10 minutes is answered with 429 until the window ends (except loopback,
-//! the desktop window's own connection). Behind a reverse proxy on the same computer (AutoNode, nginx…) the
-//! visitor's address comes from `X-Real-IP` / `X-Forwarded-For`, and HTTPS from `X-Forwarded-Proto`.
+//! Referer to other sites). An address that gets the password, setup code or private link wrong 20 times within 10 minutes
+//! is answered with 429 until the window ends (except loopback, the desktop window's own connection).
+//! Behind a reverse proxy on the same computer (AutoNode, nginx…) the visitor's address comes from
+//! `X-Real-IP` / `X-Forwarded-For`, and HTTPS from `X-Forwarded-Proto`.
 
 use axum::{
-    Router,
-    extract::{DefaultBodyLimit, Multipart, Path, Query, Request, State, WebSocketUpgrade},
+    Form, Router,
+    extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path, Query, Request, State, WebSocketUpgrade},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
 use dioxus_liveview::LiveViewPool;
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
+use crate::auth;
 use crate::state::{Shared, VERSION};
 
-const COOKIE: &str = "hyve_token";
+const COOKIE: &str = "hyve_session";
 const STYLE: &str = include_str!("../assets/style.css");
 const APP_JS: &str = include_str!("../assets/app.js");
 const LOGO: &str = include_str!("../assets/logo.svg");
@@ -43,8 +46,11 @@ pub fn router(state: Shared) -> Router {
         .route("/ws", get(ws))
         .route("/api/status", get(status))
         .route("/api/instances/{id}/mods", post(upload_mods).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)))
-        .route_layer(middleware::from_fn_with_state(web.clone(), auth))
-        // public: assets (no secrets in them) and the token prompt
+        .route_layer(middleware::from_fn_with_state(web.clone(), require_session))
+        // public: signing in, assets (no secrets in them)
+        .route("/login", post(login))
+        .route("/setup", post(setup))
+        .route("/logout", post(logout))
         .route("/assets/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLE) }))
         .route("/assets/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], APP_JS) }))
         .route("/assets/logo.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], LOGO) }))
@@ -56,13 +62,15 @@ pub fn router(state: Shared) -> Router {
 /// Headers for every response. LiveView's glue is an inline script, so `script-src` isn't
 /// restricted; framing, plugins, `<base>` and foreign form targets are.
 async fn security_headers(req: Request, next: Next) -> Response {
-    let html = req.uri().path() == "/";
+    let path = req.uri().path();
+    let no_store = matches!(path, "/" | "/login" | "/setup" | "/logout");
     let mut resp = next.run(req).await;
-    let no_store = html || resp.status() == StatusCode::UNAUTHORIZED;
+    let no_store = no_store || resp.status() == StatusCode::UNAUTHORIZED;
     let h = resp.headers_mut();
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    // `same-origin`, not `no-referrer`: with that, browsers send `Origin: null` on our own form posts
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"),
@@ -76,7 +84,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
 const FAIL_WINDOW: Duration = Duration::from_secs(600);
 const FAIL_LIMIT: u32 = 20;
 
-/// Wrong-token counts per client address (only ever grows to the number of addresses that guessed).
+/// Wrong-guess counts per client address (only ever grows to the number of addresses that guessed).
 fn failures() -> &'static parking_lot::Mutex<HashMap<IpAddr, (u32, Instant)>> {
     static F: std::sync::OnceLock<parking_lot::Mutex<HashMap<IpAddr, (u32, Instant)>>> = std::sync::OnceLock::new();
     F.get_or_init(Default::default)
@@ -104,9 +112,17 @@ fn record_failure(ip: IpAddr) {
     e.0 += 1;
 }
 
+fn peer_of(req: &Request) -> Option<IpAddr> {
+    req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
+}
+
+/// Who is asking: the peer, or for a reverse proxy on this computer the visitor it passes on.
+fn visitor(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+    if peer.is_loopback() { forwarded_ip(headers).unwrap_or(peer) } else { peer }
+}
+
 fn client_ip(req: &Request) -> Option<IpAddr> {
-    let peer = req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0.ip())?;
-    Some(if peer.is_loopback() { forwarded_ip(req.headers()).unwrap_or(peer) } else { peer })
+    peer_of(req).map(|p| visitor(p, req.headers()))
 }
 
 /// The visitor's address a reverse proxy on this computer (AutoNode, nginx, Caddy…) passes on: `X-Real-IP`,
@@ -122,57 +138,63 @@ fn forwarded_ip(headers: &HeaderMap) -> Option<IpAddr> {
 }
 
 /// The page was opened over HTTPS through a reverse proxy on this computer (so the cookie can be `Secure`).
-fn proxied_https(req: &Request) -> bool {
-    let peer_local = req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().is_some_and(|c| c.0.ip().is_loopback());
-    peer_local && req.headers().get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
+fn proxied_https(peer: IpAddr, headers: &HeaderMap) -> bool {
+    peer.is_loopback() && headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
 }
 
-fn cookie_token(headers: &HeaderMap) -> Option<String> {
+fn cookie_value(headers: &HeaderMap) -> Option<String> {
     headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|kv| {
         let (k, v) = kv.trim().split_once('=')?;
         (k == COOKIE).then(|| v.to_string())
     })
 }
 
-/// Constant-time comparison (the token is a secret).
-fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
-/// WebSocket and API calls must come from our own page (no cross-site requests).
+/// WebSocket, API calls and forms must come from our own page (no cross-site requests).
 fn same_origin(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
     origin.split_once("://").map(|(_, h)| h) == Some(host)
 }
 
-async fn auth(State(web): State<Web>, Query(q): Query<HashMap<String, String>>, req: Request, next: Next) -> Response {
+/// A redirect that starts a session.
+fn signed_in(to: &str, id: &str, local: bool, secure: bool) -> Response {
+    let days = if local { 365 } else { 30 };
+    let secure = if secure { "; Secure" } else { "" };
+    let cookie = format!("{COOKIE}={id}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", days * 86400);
+    let mut resp = Redirect::to(to).into_response();
+    resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
+    resp
+}
+
+fn too_many() -> Response {
+    (StatusCode::TOO_MANY_REQUESTS, Html(gate_page(Gate::Blocked, None))).into_response()
+}
+
+async fn require_session(State(web): State<Web>, Query(q): Query<HashMap<String, String>>, req: Request, next: Next) -> Response {
+    let st = &web.state;
     let ip = client_ip(&req);
     if ip.is_some_and(blocked) {
-        return (StatusCode::TOO_MANY_REQUESTS, "too many wrong access links; try again in a few minutes").into_response();
+        return too_many();
     }
-    let token = web.state.settings.read().web_token.clone();
-    if let Some(t) = q.get("token")
-        && same(t, &token)
-    {
-        // remember it in a cookie and drop it from the address bar (a `//host` path would leave the site)
-        let path = req.uri().path();
-        let mut resp = Redirect::to(if path.starts_with("//") || path.contains('\\') { "/" } else { path }).into_response();
-        let secure = if proxied_https(&req) { "; Secure" } else { "" };
-        let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}");
-        resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
-        return resp;
-    }
-    let cookie = cookie_token(req.headers());
-    let ok = cookie.as_deref().is_some_and(|c| same(c, &token));
-    if !ok {
-        // only actual guesses count: a first visit without any token isn't one
-        if (q.contains_key("token") || cookie.is_some())
-            && let Some(ip) = ip
-        {
+    if let Some(t) = q.get("token") {
+        // the desktop window's private link: only from this computer (not through a proxy)
+        let token = st.settings.read().web_token.clone();
+        if ip.is_some_and(|i| i.is_loopback()) && auth::same(t, &token) {
+            let id = auth::new_session(st, true);
+            let path = req.uri().path();
+            let to = if path.starts_with("//") || path.contains('\\') { "/" } else { path };
+            return signed_in(to, &id, true, false);
+        }
+        if let Some(ip) = ip {
             record_failure(ip);
         }
-        return (StatusCode::UNAUTHORIZED, Html(locked_page())).into_response();
+    }
+    let signed = cookie_value(req.headers()).is_some_and(|c| auth::session_valid(st, &c));
+    if !signed {
+        if req.uri().path() == "/" {
+            return (StatusCode::UNAUTHORIZED, Html(gate_page(gate_for(st), None))).into_response();
+        }
+        return (StatusCode::UNAUTHORIZED, "sign in first").into_response();
     }
     if !same_origin(req.headers()) {
         return (StatusCode::FORBIDDEN, "cross-origin request refused").into_response();
@@ -180,15 +202,142 @@ async fn auth(State(web): State<Web>, Query(q): Query<HashMap<String, String>>, 
     next.run(req).await
 }
 
-fn locked_page() -> String {
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Gate {
+    SignIn,
+    Setup,
+    Blocked,
+}
+
+fn gate_for(st: &Shared) -> Gate {
+    if auth::has_password(st) { Gate::SignIn } else { Gate::Setup }
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// The sign-in, first-run and "too many tries" pages (plain HTML forms, no script).
+fn gate_page(gate: Gate, error: Option<&str>) -> String {
+    let error = error.map(|e| format!(r#"<p class="gate-error" role="alert">{}</p>"#, esc(e))).unwrap_or_default();
+    let body = match gate {
+        Gate::SignIn => format!(
+            r#"<h1>Sign in to Hyve</h1>{error}
+<form class="gate-form" method="post" action="/login">
+<input type="text" name="username" value="hyve" autocomplete="username" hidden>
+<label class="field"><span>Password</span><input class="input" type="password" name="password" autocomplete="current-password" required autofocus></label>
+<button class="btn primary" type="submit">Sign in</button></form>
+<p class="muted small">Forgot it? Stop Hyve, run <code>hyve --reset-password</code> (with the same <code>--data-dir</code>), start it again and set a new one with the setup code it prints.</p>"#
+        ),
+        Gate::Setup => format!(
+            r#"<h1>Welcome to Hyve</h1><p class="muted">Choose the password for this panel.</p>{error}
+<form class="gate-form" method="post" action="/setup">
+<label class="field"><span>Setup code</span><input class="input mono" name="code" placeholder="ABCD-EFGH" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus></label>
+<input type="text" name="username" value="hyve" autocomplete="username" hidden>
+<label class="field"><span>New password (at least {min} characters)</span><input class="input" type="password" name="password" minlength="{min}" autocomplete="new-password" required></label>
+<label class="field"><span>Repeat the password</span><input class="input" type="password" name="confirm" minlength="{min}" autocomplete="new-password" required></label>
+<button class="btn primary" type="submit">Set password and sign in</button></form>
+<p class="muted small">The setup code proves the server is yours: Hyve prints it when it starts (in a terminal, the
+start-up banner; on AutoNode, the website's Logs). On the computer running Hyve you can also set the password in Settings → Web.</p>"#,
+            min = auth::MIN_PASSWORD
+        ),
+        Gate::Blocked => r#"<h1>Too many tries</h1><p class="muted">Wait ten minutes, then try again.</p>"#.to_string(),
+    };
     format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hyve</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css"></head>
 <body class="locked"><main class="lock-card glass"><img src="/assets/logo.svg" width="64" alt="">
-<h1>Hyve</h1><p>This page needs its access link.</p>
-<p class="muted">Open the address Hyve printed when it started (it ends in <code>?token=…</code>), or run
-<code>hyve --print-url</code> on the server.</p><p class="muted small">v{VERSION} · Made by Akulav</p></main></body></html>"#
+{body}<p class="muted small">v{VERSION} · Made by Akulav</p></main></body></html>"#
     )
+}
+
+#[derive(Deserialize)]
+struct LoginForm {
+    #[serde(default)]
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct SetupForm {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    confirm: String,
+}
+
+async fn login(State(web): State<Web>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Form(f): Form<LoginForm>) -> Response {
+    let st = &web.state;
+    let ip = visitor(peer.ip(), &headers);
+    if blocked(ip) {
+        return too_many();
+    }
+    if !same_origin(&headers) {
+        return (StatusCode::FORBIDDEN, "cross-origin request refused").into_response();
+    }
+    if !auth::has_password(st) {
+        return Redirect::to("/").into_response();
+    }
+    if auth::verify_async(st, f.password).await {
+        let id = auth::new_session(st, false);
+        crate::logln(&format!("[web] signed in from {ip}"));
+        return signed_in("/", &id, false, proxied_https(peer.ip(), &headers));
+    }
+    record_failure(ip);
+    crate::logln(&format!("[web] wrong password from {ip}"));
+    (StatusCode::UNAUTHORIZED, Html(gate_page(Gate::SignIn, Some("Wrong password.")))).into_response()
+}
+
+async fn setup(State(web): State<Web>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Form(f): Form<SetupForm>) -> Response {
+    let st = &web.state;
+    let ip = visitor(peer.ip(), &headers);
+    if blocked(ip) {
+        return too_many();
+    }
+    if !same_origin(&headers) {
+        return (StatusCode::FORBIDDEN, "cross-origin request refused").into_response();
+    }
+    let Some(code) = auth::setup_code(st) else { return Redirect::to("/").into_response() };
+    if !auth::code_matches(&code, &f.code) {
+        record_failure(ip);
+        crate::logln(&format!("[web] wrong setup code from {ip}"));
+        return (StatusCode::UNAUTHORIZED, Html(gate_page(Gate::Setup, Some("That setup code isn't right. Copy it from Hyve's log.")))).into_response();
+    }
+    if let Err(e) = auth::check_new_password(&f.password, &f.confirm) {
+        return (StatusCode::BAD_REQUEST, Html(gate_page(Gate::Setup, Some(&format!("{}.", capitalize(&e.to_string())))))).into_response();
+    }
+    let password = f.password;
+    let hash = match tokio::task::spawn_blocking(move || auth::hash_password(&password)).await {
+        Ok(Ok(h)) => h,
+        _ => return (StatusCode::INTERNAL_SERVER_ERROR, "could not store the password").into_response(),
+    };
+    if let Err(e) = auth::set_password(st, hash, None) {
+        crate::logln(&format!("[web] cannot save the password: {e:#}"));
+        return (StatusCode::INTERNAL_SERVER_ERROR, "could not save the password").into_response();
+    }
+    crate::logln(&format!("[web] password set from {ip}"));
+    st.notify();
+    let id = auth::new_session(st, false);
+    signed_in("/", &id, false, proxied_https(peer.ip(), &headers))
+}
+
+async fn logout(State(web): State<Web>, headers: HeaderMap) -> Response {
+    if !same_origin(&headers) {
+        return (StatusCode::FORBIDDEN, "cross-origin request refused").into_response();
+    }
+    if let Some(c) = cookie_value(&headers) {
+        auth::end_session(&web.state, &c);
+    }
+    let mut resp = Redirect::to("/").into_response();
+    let cookie = format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+    resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
+    resp
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 async fn index() -> impl IntoResponse {
@@ -209,14 +358,29 @@ async fn ws(State(web): State<Web>, headers: HeaderMap, upgrade: WebSocketUpgrad
     if !same_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let Some(session) = cookie_value(&headers) else { return StatusCode::UNAUTHORIZED.into_response() };
+    let local = auth::session_is_local(&web.state, &session);
     let state = web.state.clone();
     let pool = web.pool.clone();
     upgrade.on_upgrade(move |socket| async move {
-        let _ = pool
-            .launch_virtualdom(dioxus_liveview::axum_socket(socket), move || {
-                dioxus::prelude::VirtualDom::new(crate::ui::App).with_root_context(crate::ui::Ctx(state))
-            })
-            .await;
+        let ctx_session = crate::ui::SessionCtx { cookie: session.clone(), local };
+        let st = state.clone();
+        let page = pool.launch_virtualdom(dioxus_liveview::axum_socket(socket), move || {
+            dioxus::prelude::VirtualDom::new(crate::ui::App).with_root_context(crate::ui::Ctx(st)).with_root_context(ctx_session)
+        });
+        // signing out (here or "everywhere") or a password change closes the page's connection
+        let ended = async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                if !auth::session_valid(&state, &session) {
+                    break;
+                }
+            }
+        };
+        tokio::select! {
+            _ = page => {}
+            _ = ended => {}
+        }
     })
 }
 
@@ -329,23 +493,27 @@ mod tests {
         assert_eq!(client_ip(&req_from("127.0.0.1:5000", &[])), ip("127.0.0.1"));
         // a direct visitor can't choose its address
         assert_eq!(client_ip(&req_from("192.0.2.4:5000", &[("x-real-ip", "127.0.0.1")])), ip("192.0.2.4"));
-        assert!(proxied_https(&req_from("127.0.0.1:5000", &[("x-forwarded-proto", "https")])));
-        assert!(!proxied_https(&req_from("192.0.2.4:5000", &[("x-forwarded-proto", "https")])));
-        assert!(!proxied_https(&req_from("127.0.0.1:5000", &[("x-forwarded-proto", "http")])));
+        let https = |peer: &str, proto: &'static str| {
+            let r = req_from(peer, &[("x-forwarded-proto", proto)]);
+            proxied_https(peer_of(&r).unwrap(), r.headers())
+        };
+        assert!(https("127.0.0.1:5000", "https"));
+        assert!(!https("192.0.2.4:5000", "https"));
+        assert!(!https("127.0.0.1:5000", "http"));
     }
 
     #[test]
     fn reads_cookie_and_checks_origin() {
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, HeaderValue::from_static("a=1; hyve_token=abc; b=2"));
-        assert_eq!(cookie_token(&h).as_deref(), Some("abc"));
+        h.insert(header::COOKIE, HeaderValue::from_static("a=1; hyve_session=abc; b=2"));
+        assert_eq!(cookie_value(&h).as_deref(), Some("abc"));
         h.insert(header::HOST, HeaderValue::from_static("127.0.0.1:7520"));
         assert!(same_origin(&h));
         h.insert(header::ORIGIN, HeaderValue::from_static("http://127.0.0.1:7520"));
         assert!(same_origin(&h));
         h.insert(header::ORIGIN, HeaderValue::from_static("http://evil.example"));
         assert!(!same_origin(&h));
-        assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
+        assert!(auth::same("abc", "abc") && !auth::same("abc", "abd") && !auth::same("abc", "ab"));
     }
 
     #[test]

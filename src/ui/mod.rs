@@ -21,6 +21,18 @@ pub use widgets::*;
 #[derive(Clone)]
 pub struct Ctx(pub Shared);
 
+/// The browser session this page belongs to (`auth`): its cookie (to keep it when changing the password)
+/// and whether it is the desktop window's own (which has nothing to sign out of).
+#[derive(Clone)]
+pub struct SessionCtx {
+    pub cookie: String,
+    pub local: bool,
+}
+
+pub fn use_session() -> SessionCtx {
+    try_use_context::<SessionCtx>().unwrap_or(SessionCtx { cookie: String::new(), local: true })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Page {
     Dashboard,
@@ -165,7 +177,10 @@ fn Sidebar(nav: Signal<Page>, tick: u64) -> Element {
     let desktop = state.mode == Mode::Desktop;
     let no_instances = instances.is_empty();
     let create_class = format!("{} add", item(Page::Create));
-    let first_url = urls.first().cloned().unwrap_or_default();
+    let token = state.settings.read().web_token.clone();
+    // "Open in browser" on this computer: the private link signs that browser in too
+    let first_url = urls.first().map(|u| format!("{u}?token={token}")).unwrap_or_default();
+    let can_sign_out = !use_session().local;
     let net_url = urls.get(1).cloned();
     let st_quit = state.clone();
 
@@ -229,6 +244,9 @@ fn Sidebar(nav: Signal<Page>, tick: u64) -> Element {
                         onclick: move |_| st_quit.request_quit(),
                         Icon { name: "stop" } "Quit Hyve"
                     }
+                }
+                if can_sign_out {
+                    button { class: "web-link", title: "Sign out of this browser", "data-logout": "1", Icon { name: "logout" } "Sign out" }
                 }
                 div { class: "made-by", "v{VERSION} · Made by Akulav" }
             }

@@ -199,8 +199,12 @@ pub struct Settings {
     pub web_port: u16,
     /// Desktop mode: also accept connections from other computers (headless always does).
     pub lan_access: bool,
-    /// Secret that every web UI request must carry (cookie or `?token=`).
+    /// The desktop window's private link (`?token=`), honoured only from this computer.
     pub web_token: String,
+    /// Web panel password (Argon2 PHC hash); empty until someone sets one.
+    pub web_password: String,
+    /// One-time code that lets the first visitor choose the password (printed in the log; empty once used).
+    pub web_setup_code: String,
     /// Look for a new Hyve release on GitHub at start and every 6 hours.
     pub check_updates: bool,
     /// Override the console patterns that detect players joining / leaving (regex, group 1 = name).
@@ -215,6 +219,8 @@ impl Default for Settings {
             web_port: DEFAULT_WEB_PORT,
             lan_access: false,
             web_token: new_token(),
+            web_password: String::new(),
+            web_setup_code: String::new(),
             check_updates: true,
             join_pattern: String::new(),
             leave_pattern: String::new(),
@@ -528,8 +534,10 @@ pub struct AppState {
     /// main multi-threaded runtime (UI sessions run on their own small runtimes)
     pub rt: tokio::runtime::Handle,
     pub mode: Mode,
-    /// how to reach the web UI (with the token), e.g. http://127.0.0.1:7520/?token=…
+    /// how to reach the web UI, e.g. http://127.0.0.1:7520/ (plus the LAN address when it listens there)
     pub urls: RwLock<Vec<String>>,
+    /// signed-in browsers (see `auth`)
+    pub sessions: RwLock<Vec<crate::auth::Session>>,
     /// this network's public IP (for the "copy public address" button)
     pub public_ip: RwLock<Option<String>>,
     /// Minecraft versions and loader versions (fetched when the UI needs them)
@@ -551,6 +559,7 @@ impl AppState {
             settings.web_token = new_token();
         }
         let instances: Vec<InstanceConfig> = load_or_keep(&paths.registry_file());
+        let sessions = crate::auth::load_sessions(&paths.root);
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(20))
@@ -569,6 +578,7 @@ impl AppState {
             rt,
             mode,
             urls: RwLock::new(Vec::new()),
+            sessions: RwLock::new(sessions),
             public_ip: RwLock::new(None),
             mc_catalog: RwLock::new(Default::default()),
             install_offer: RwLock::new(None),

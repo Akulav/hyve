@@ -98,7 +98,8 @@ chmod +x hyve-linux-x64
 With a display it asks for an install folder (default `~/.local/share/Hyve`), copies itself there and adds an app-menu
 entry with icon and a `hyve` terminal command. *Just run it* skips installing. Over SSH:
 `./hyve-linux-x64 --install --install-dir /srv/hyve`. Without a display it prints a link like
-`http://192.168.1.20:7520/?token=…` to open from any browser on your network.
+`http://192.168.1.20:7520/` to open from any browser on your network, and a one-time **setup code**: the first
+visit asks for it and lets you choose the panel's password. After that, browsers sign in with that password.
 Running a newer download later offers to update the installed copy in its folder.
 Uninstall with `hyve --uninstall` (add `--delete-data` to remove servers and backups too).
 
@@ -110,8 +111,8 @@ Uninstall with `hyve --uninstall` (add `--delete-data` to remove servers and bac
    few minutes).
 2. Nothing to configure: Hyve takes AutoNode's `PORT`, `HOST` (127.0.0.1) and `DATA_DIR`, so servers, versions,
    Java and backups live in the site's data folder (kept across deploys, included in AutoNode's full backups).
-3. Open the site's **Logs**: Hyve prints its access token. Open `https://<your domain>/?token=…` once; the browser
-   remembers it.
+3. Open `https://<your domain>/`. The first visit asks for the **setup code** from the site's **Logs** and lets you
+   choose a password; after that you just sign in.
 4. The game ports don't go through the website: forward **UDP 5520** (Hytale) and **TCP 25565** (Minecraft) on your
    router to the server, like for any game server.
 
@@ -162,9 +163,10 @@ keep everything in place. A copy you first ran without installing brings its `da
 | :-- | :-- |
 | `--headless` | Web UI only (default without a display) |
 | `--desktop` | Force the window |
-| `--port <n>` / `--host <ip>` | Web UI port (default `7520`) and listen address (headless: `0.0.0.0`, desktop: `127.0.0.1`; every request needs the access token either way) |
+| `--port <n>` / `--host <ip>` | Web UI port (default `7520`) and listen address (headless: `0.0.0.0`, desktop: `127.0.0.1`; browsers sign in with the panel password either way) |
 | `--data-dir <path>` | Where instances, versions and backups live |
-| `--print-url` | Print the access links and quit |
+| `--print-url` | Print the addresses (and the setup code while no password is set) and quit |
+| `--reset-password` | Forget the panel password and sign every browser out (stop Hyve first; it prints a new setup code) |
 | `--install [--install-dir <path>]` | Linux / macOS: install into a folder (default as above) |
 | `--uninstall [--delete-data]` | Linux / macOS: remove the program (and the data) |
 | `--version`, `--help` | |
@@ -203,14 +205,14 @@ TimeoutStopSec=90
 ```mermaid
 flowchart LR
     Win["Desktop window<br/>(wry / tao; Linux: browser app window)"] -->|http://127.0.0.1| Web
-    Browser["Any browser<br/>(headless)"] -->|token| Web
+    Browser["Any browser<br/>(headless)"] -->|password| Web
     Web["axum web server<br/>Dioxus LiveView UI · uploads · /api/status"] <--> Core["Rust core<br/>instances · versions · backups · telemetry · updater"]
     Core -->|std Command, stdin / stdout| Java["java … HytaleServer.jar / Minecraft server<br/>one per instance"]
     Core -. downloads .-> DL["Hytale Downloader CLI · Mojang · Fabric / Quilt / Forge / NeoForge<br/>Temurin · GitHub releases"]
 ```
 
 The UI is a Dioxus component tree rendered on the server (LiveView); the window or browser only shows it over a
-WebSocket guarded by a random 256-bit token. Each server is a `java` process in its instance folder; commands go to
+WebSocket: the window uses a private link only this computer can open, browsers sign in with a password. Each server is a `java` process in its instance folder; commands go to
 its stdin, players and sign-in prompts are read from its output.
 
 ### Publishing a release

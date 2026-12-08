@@ -5,6 +5,19 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-08
+### Changed
+- **A real sign-in page instead of `?token=` links.** Browsers now sign in with a password. The first visit asks
+  for a one-time setup code (printed when Hyve starts: the terminal banner, or AutoNode's Logs) and lets you choose
+  the password. Change it, sign out, or sign every other browser out in Settings → Web access; a "Sign out" button
+  sits in the sidebar. Forgot it? Stop Hyve and run `hyve --reset-password`. The desktop window needs no password
+  (its private link only works on the computer itself), and old `?token=` links no longer sign anyone in from
+  another computer.
+### Security
+- Passwords are stored as Argon2id hashes and sessions only as SHA-256 hashes; signing out or changing the
+  password also closes pages that are still open. Wrong passwords and setup codes count toward the 20-per-10-minutes
+  lock-out, per visitor even behind a proxy. `/api/status` needs a signed-in session.
+
 ## [0.10.0] - 2026-12-08
 ### Added
 - **Host the web panel with [AutoNode](https://github.com/Akulav/auto-node):** deploy Hyve from GitHub as an

@@ -9,6 +9,7 @@
 mod account;
 mod actions;
 mod archive;
+mod auth;
 mod backup;
 mod browser;
 #[cfg(native_window)]
@@ -46,7 +47,8 @@ Usage: hyve [options]
   --port <n>          web UI port (default 7520, or the one in Settings)
   --host <ip>         address the web UI listens on (headless default 0.0.0.0, desktop 127.0.0.1)
   --data-dir <path>   where instances, versions and backups live
-  --print-url         print the web UI address (with its access token) and quit
+  --print-url         print the web UI addresses (and the setup code while no password is set) and quit
+  --reset-password    forget the web panel password and sign every browser out (stop Hyve first)
   --install           Linux / macOS: install this program for your user, then quit
   --install-dir <path>  with --install: the install folder (the program and all its data go there)
   --uninstall         Linux / macOS: remove the installed program (add --delete-data to remove the data too)
@@ -62,6 +64,7 @@ struct Args {
     host: Option<IpAddr>,
     data_dir: Option<PathBuf>,
     print_url: bool,
+    reset_password: bool,
     install: bool,
     install_dir: Option<PathBuf>,
     uninstall: bool,
@@ -82,6 +85,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--host" => a.host = Some(value("--host")?.parse().map_err(|_| "--host needs an IP address".to_string())?),
             "--data-dir" => a.data_dir = Some(PathBuf::from(value("--data-dir")?)),
             "--print-url" => a.print_url = true,
+            "--reset-password" => a.reset_password = true,
             "--install" => a.install = true,
             "--install-dir" => a.install_dir = Some(PathBuf::from(value("--install-dir")?)),
             "--uninstall" => a.uninstall = true,
@@ -134,7 +138,7 @@ fn has_display() -> bool {
 }
 
 fn pick_mode(args: &Args) -> Mode {
-    if args.headless || args.print_url || args.install || args.uninstall {
+    if args.headless || args.print_url || args.reset_password || args.install || args.uninstall {
         Mode::Headless
     } else if args.desktop || has_display() {
         Mode::Desktop
@@ -179,14 +183,14 @@ fn attach_console() {
     }
 }
 
-fn urls_for(host: IpAddr, port: u16, token: &str) -> Vec<String> {
-    let mut out = vec![format!("http://127.0.0.1:{port}/?token={token}")];
+fn urls_for(host: IpAddr, port: u16) -> Vec<String> {
+    let mut out = vec![format!("http://127.0.0.1:{port}/")];
     if host.is_unspecified() {
         if let Some(ip) = net::lan_ip() {
-            out.push(format!("http://{ip}:{port}/?token={token}"));
+            out.push(format!("http://{ip}:{port}/"));
         }
     } else if !host.is_loopback() {
-        out = vec![format!("http://{host}:{port}/?token={token}")];
+        out = vec![format!("http://{host}:{port}/")];
     }
     out
 }
@@ -194,22 +198,30 @@ fn urls_for(host: IpAddr, port: u16, token: &str) -> Vec<String> {
 fn banner(state: &Shared, host: IpAddr) {
     let urls = state.urls.read().clone();
     let line = "─".repeat(68);
-    println!("\n {line}");
+    println!("
+ {line}");
     println!("  Hyve {VERSION} · Made by Akulav");
     println!("  Headless mode: the web UI is served here instead of a window.");
     println!(" {line}");
     for (i, u) in urls.iter().enumerate() {
         println!("  {}  {u}", if i == 0 { "Local:  " } else { "Network:" });
     }
-    println!(" {line}");
     if host.is_loopback() {
         // only this computer can connect: a reverse proxy (AutoNode, nginx, Caddy…) publishes the panel
-        let token = state.settings.read().web_token.clone();
-        println!("  Behind a proxy (AutoNode, nginx…): open your site's address with /?token={token}");
+        println!("  Behind a proxy (AutoNode, nginx…): open your site's address.");
+    }
+    println!(" {line}");
+    match auth::setup_code(state) {
+        Some(code) => {
+            println!("  First visit: choose a password with this setup code:  {code}");
+            println!(" {line}");
+        }
+        None => println!("  Sign in with the panel's password (forgot it? hyve --reset-password)."),
     }
     println!("  Data:     {}", state.paths.root.display());
     println!("  Press Ctrl+C to quit (running servers are stopped cleanly).");
-    println!(" {line}\n");
+    println!(" {line}
+");
     let _ = std::io::stdout().flush();
 }
 
@@ -255,6 +267,19 @@ fn main() {
         Some(d) => (d, None),
         None => Paths::default_root(),
     };
+    if args.reset_password {
+        match auth::reset_password_files(&root) {
+            Ok(code) => println!(
+                "The web panel password is gone and every browser is signed out.
+Start Hyve and choose a new password with the setup code {code}"
+            ),
+            Err(e) => {
+                eprintln!("{e:#}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let paths = Paths::new(root);
     init_log(&paths.logs);
     if let Some(note) = data_note {
@@ -279,8 +304,11 @@ fn main() {
     };
     let token = state.settings.read().web_token.clone();
     if args.print_url {
-        for u in urls_for(host, port, &token) {
+        for u in urls_for(host, port) {
             println!("{u}");
+        }
+        if let Some(code) = auth::setup_code(&state) {
+            println!("setup code: {code}");
         }
         return;
     }
@@ -294,7 +322,10 @@ fn main() {
             std::process::exit(1);
         }
     };
-    *state.urls.write() = urls_for(host, addr.port(), &token);
+    *state.urls.write() = urls_for(host, addr.port());
+    if let Some(code) = auth::setup_code(&state) {
+        logln(&format!("web panel setup code (choose the password with it): {code}"));
+    }
     logln(&format!("web UI on {addr}"));
 
     telemetry::spawn(state.clone());
@@ -419,10 +450,10 @@ mod tests {
     }
 
     #[test]
-    fn urls_include_token_and_network_address() {
-        let u = urls_for(IpAddr::V4(Ipv4Addr::LOCALHOST), 7520, "tok");
-        assert_eq!(u, vec!["http://127.0.0.1:7520/?token=tok".to_string()]);
-        let u = urls_for(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)), 80, "t");
-        assert_eq!(u, vec!["http://10.0.0.5:80/?token=t".to_string()]);
+    fn urls_are_plain_addresses() {
+        let u = urls_for(IpAddr::V4(Ipv4Addr::LOCALHOST), 7520);
+        assert_eq!(u, vec!["http://127.0.0.1:7520/".to_string()]);
+        let u = urls_for(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)), 80);
+        assert_eq!(u, vec!["http://10.0.0.5:80/".to_string()]);
     }
 }

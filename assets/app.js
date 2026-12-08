@@ -94,13 +94,33 @@
     else fallback();
   });
 
+  // sign out: a plain POST, then the server shows the sign-in page
+  document.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest("[data-logout]") : null;
+    if (!b) return;
+    fetch("/logout", { method: "POST", credentials: "same-origin" }).finally(function () { location.replace("/"); });
+  });
+
+  // a closed connection after signing out (or a password change elsewhere): show the sign-in page
+  var checking = false;
+  function checkSignedIn() {
+    if (checking) return;
+    checking = true;
+    setTimeout(function () {
+      fetch("/api/status", { credentials: "same-origin", cache: "no-store" })
+        .then(function (r) { if (r.status === 401) location.replace("/"); })
+        .catch(function () {})
+        .finally(function () { checking = false; });
+    }, 800);
+  }
+
   // connection hint: the LiveView client reconnects by itself
   var Native = window.WebSocket;
   if (Native) {
     window.WebSocket = function (url, proto) {
       var ws = proto ? new Native(url, proto) : new Native(url);
       ws.addEventListener("open", function () { document.body.classList.remove("offline"); });
-      ws.addEventListener("close", function () { document.body.classList.add("offline"); });
+      ws.addEventListener("close", function () { document.body.classList.add("offline"); checkSignedIn(); });
       return ws;
     };
     window.WebSocket.prototype = Native.prototype;

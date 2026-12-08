@@ -19,7 +19,7 @@ The owner wants every change set to ship as a release. For **every** change (fea
    - `cargo clippy --all-targets -- -D warnings` **and** `cargo clippy --all-targets --no-default-features -- -D warnings`
    - `cargo test`
    - UI changes: run `target\debug\hyve.exe --headless --data-dir <scratch> --port 7600 --host 127.0.0.1`,
-     open the printed `?token=` link in the browser pane and exercise the change. A fake `HytaleServer.jar`
+     open the printed address in the browser pane, choose a password with the printed setup code and exercise the change. A fake `HytaleServer.jar`
      (a tiny Java main that prints `Hytale Server Booted!`, `Adding player 'X'`, echoes stdin and exits on `/stop`)
      is enough to test start/stop/console/players/backups without real Hytale files.
    - `installer/` changed: compile it (`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe installer\hyve.iss`).
@@ -56,7 +56,9 @@ The owner wants every change set to ship as a release. For **every** change (fea
   `installer/Info.plist` with the version, icns from the PNGs, quarantine removed, ad-hoc signed). Installed data =
   `<folder>/data` (owner's rule, like akulav-mc-launcher: **everything in the install folder**); data next to a
   "just run" copy moves along.
-- The web cookie is `hyve_token` (it was `hyo_token` before 0.7).
+- Web sign-in (`auth.rs`, since 0.11): password (Argon2id) + `hyve_session` cookie sessions (`sessions.json`, hashes only); the
+  first visitor sets the password with the setup code from the log. `?token=` is only the desktop window's private
+  link, honoured from loopback without proxy headers. Never print `web_token`.
 - Inno Setup (`installer/hyve.iss`): per user, folder page + desktop-icon task, `UsePreviousAppDir` so
   updates find the old folder. **Never change the AppId GUID.** Update mode: `/SILENT … /LAUNCH=1 /DIR=<dir>`.
 
@@ -65,7 +67,8 @@ The owner wants every change set to ship as a release. For **every** change (fea
 src/
   main.rs       CLI (--headless/--desktop/--port/--host/--data-dir/--print-url), mode detection, log file, start-up, headless banner
   state.rs      AppState (Paths, Settings, InstanceConfig registry, per-instance Runtime, tasks, host stats), JSON persistence
-  web.rs        axum router: token auth (cookie / ?token), LiveView WebSocket, assets, mod uploads, /api/status
+  web.rs        axum router: sign-in pages, session auth, LiveView WebSocket, assets, mod uploads, /api/status
+  auth.rs       panel password (Argon2), setup code, cookie sessions, --reset-password
   desktop.rs    tao + wry window on http://127.0.0.1:<port> (Windows/macOS only); close = stop servers + quit; macOS menu (muda)
   browser.rs    Linux desktop mode: Chrome/Chromium/Edge/Brave --app window on its own profile (closing it quits), else default browser
   selfinstall.rs  Linux/macOS self-install / update of an installed copy / --install / --uninstall
@@ -143,7 +146,7 @@ scripts/        bump-version.ps1, make-icons.ps1
 - LiveView appends the app next to the `.boot` placeholder in `#main` (CSS hides it). `app.js` must load **before**
   the LiveView glue (it wraps `WebSocket` for the connection hint).
 - Don't reuse the `.input` CSS class for non-inputs (log lines use `ln cmd`).
-- Web panel: every response gets security headers (`web::security_headers`); 20 wrong tokens / 10 min per address → 429 (loopback exempt;
+- Web panel: every response gets security headers (`web::security_headers`); 20 wrong passwords / codes / links per 10 min per address → 429 (loopback exempt;
   behind a local reverse proxy the address is `X-Real-IP` / last `X-Forwarded-For`, believed only from loopback).
 - AutoNode (Akulav/auto-node) hosts Hyve as a Rust website: it builds `target/release/hyve` and sets `PORT`,
   `HOST=127.0.0.1`, `DATA_DIR` (`main::apply_env`, headless only; `HYVE_*` always). Its unit stops a site after 15 s

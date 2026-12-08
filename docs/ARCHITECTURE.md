@@ -12,7 +12,7 @@ components are rendered on the server and shown over a WebSocket.
 flowchart LR
     subgraph HYVE[hyve]
         STATE[state.rs<br/>settings, instances, tasks] --> UI[ui/<br/>Dioxus LiveView]
-        WEB[web.rs<br/>axum + token auth] --> UI
+        WEB[web.rs<br/>axum + sign-in] --> UI
         STATE --> PROC[process.rs<br/>server processes]
         STATE --> ACT[actions.rs<br/>updates, backups, installs]
     end
@@ -28,12 +28,23 @@ flowchart LR
 
 ## Access control (`web.rs`)
 
-Every request needs the access token from `settings.json`: `?token=…` once (it becomes an `HttpOnly`,
-`SameSite=Strict` cookie, `hyve_token`), compared in constant time. The token is 256 random bits and is regenerated
-if `settings.json` holds a shorter one. Requests (and the WebSocket) from another origin are refused. Assets and the
-"enter your token" page are the only public routes. Headless mode listens on `0.0.0.0` (desktop on `127.0.0.1`
-unless *LAN access* is on), always behind the token: bind to `127.0.0.1` (`--host`) unless you want the panel
-reachable from your network, and use a tunnel or VPN from outside (the panel speaks plain HTTP).
+Browsers sign in with one password (`auth.rs`; an Argon2id hash in `settings.json`). Until it is set, the sign-in
+page asks for a one-time setup code (8 characters, printed in the log and the headless banner, kept in
+`settings.json` until used) plus the new password, so only someone who can see Hyve's output can claim the panel.
+A sign-in starts a session: a random 256-bit `hyve_session` cookie (`HttpOnly`, `SameSite=Strict`, `Secure` behind an
+HTTPS proxy), of which only the SHA-256 is kept (`sessions.json`, 30 days). Signing out, "sign out other browsers"
+and a password change end sessions, and the WebSocket of an ended session is closed within seconds.
+
+The desktop window opens `http://127.0.0.1:<port>/?token=<web_token>` instead: that private link is only honoured
+from this computer (never through a proxy, see below) and its sessions survive "sign out everywhere".
+
+Wrong passwords, setup codes and private links count per address: 20 within 10 minutes → 429 (loopback exempt).
+Behind a reverse proxy on the same computer the address is `X-Real-IP` / the last `X-Forwarded-For` entry,
+believed only from a loopback peer: a proxy must send one of them. Requests, forms and the WebSocket from another
+origin are refused. Assets and the sign-in pages are the only public routes. Headless mode listens on `0.0.0.0`
+(desktop on `127.0.0.1` unless *LAN access* is on); the panel speaks plain HTTP, so from outside use a reverse proxy
+with HTTPS (AutoNode, Caddy, nginx), a tunnel or a VPN. `hyve --reset-password` (Hyve stopped) forgets the
+password and every session.
 
 ## Integrity
 
@@ -68,7 +79,7 @@ reachable from your network, and use a tunnel or VPN from outside (the panel spe
 
 ## Data
 
-Everything lives in `data/` inside the install folder the user chose: settings (with the web token), instances
+Everything lives in `data/` inside the install folder the user chose: settings (with the password hash and the desktop window's private link), sign-in sessions, instances
 (`data/instances/<id>/server` is each server's working directory), the version cache, backups, Java runtimes and
 logs. Updates replace only the program.
 

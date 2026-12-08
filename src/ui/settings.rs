@@ -36,7 +36,7 @@ pub fn SettingsPage(tick: u64) -> Element {
     let java = state.java.read().clone();
     let urls = state.urls.read().clone();
     let f = form();
-    let (s1, s2, s3, s4) = (state.clone(), state.clone(), state.clone(), state.clone());
+    let (s1, s2, s4) = (state.clone(), state.clone(), state.clone());
     let desktop = state.mode == Mode::Desktop;
     let data = state.paths.root.clone();
     let form_tab = matches!(current, SettingsTab::Java | SettingsTab::Web | SettingsTab::Updates | SettingsTab::Advanced);
@@ -84,7 +84,7 @@ pub fn SettingsPage(tick: u64) -> Element {
                 SettingsTab::Web => rsx! {
                     div { class: "panel glass",
                         h3 { "Web UI" }
-                        p { class: "muted small", "The same interface is served on a local port. Without a display (headless) Hyve only runs this web server and prints these links." }
+                        p { class: "muted small", "The same interface is served on a local port. Without a display (headless) Hyve only runs this web server and prints these addresses. Browsers sign in with the password below." }
                         ul { class: "list links",
                             for u in urls { li { key: "{u}", Icon { name: "link" } Linkified { text: u.clone() } } }
                         }
@@ -92,20 +92,8 @@ pub fn SettingsPage(tick: u64) -> Element {
                             input { class: "input", r#type: "number", value: "{f.web_port}", oninput: move |e| if let Ok(p) = e.value().parse() { form.write().web_port = p } }
                         }
                         Check { label: "Desktop mode: also allow other computers on the network (after a restart)", checked: f.lan_access, onchange: move |v| form.write().lan_access = v }
-                        p { class: "muted small", "Every page needs the access token in its link. Make a new one if a link leaked: old links stop working." }
-                        div { class: "row",
-                            button { class: "btn ghost", onclick: move |_| {
-                                let t = crate::state::new_token();
-                                s3.settings.write().web_token = t.clone();
-                                form.write().web_token = t.clone();
-                                let port = s3.urls.read().first().and_then(|u| u.split(':').nth(2)).and_then(|p| p.split('/').next()).unwrap_or("7520").to_string();
-                                let new_urls: Vec<String> = s3.urls.read().iter().map(|u| format!("{}?token={t}", u.split('?').next().unwrap_or(u))).collect();
-                                *s3.urls.write() = new_urls;
-                                toast.result(s3.save_settings(), &format!("New token saved (port {port}). This window stays connected."));
-                                s3.notify();
-                            }, Icon { name: "key" } "New access token" }
-                        }
                     }
+                    PasswordPanel { tick }
                 },
                 SettingsTab::Updates => rsx! {
                     div { class: "panel glass",
@@ -288,6 +276,72 @@ pub fn AboutPage(tick: u64) -> Element {
             }
             div { class: "panel glass small muted",
                 p { "Hyve is source-available (see LICENSE). Hytale is a trademark of Hypixel Studios; this tool is not affiliated with them. Server files are downloaded with Hypixel's own downloader under your Hytale account." }
+            }
+        }
+    }
+}
+
+/// The web panel's password: set it (no setup code needed here, this page is already signed in), change it,
+/// or sign every other browser out.
+#[component]
+fn PasswordPanel(tick: u64) -> Element {
+    let state = use_state();
+    let toast = use_toast();
+    let session = crate::ui::use_session();
+    let _ = tick;
+    let has = crate::auth::has_password(&state);
+    let code = if has { None } else { Some(state.settings.read().web_setup_code.clone()).filter(|c| !c.is_empty()) };
+    let mut current = use_signal(String::new);
+    let mut new = use_signal(String::new);
+    let mut confirm = use_signal(String::new);
+    let (s1, s2) = (state.clone(), state.clone());
+    let keep = session.cookie.clone();
+    let keep2 = session.cookie.clone();
+
+    rsx! {
+        div { class: "panel glass",
+            h3 { "Password" }
+            if has {
+                p { class: "muted small", "Other computers and phones sign in with this password. Changing it signs out every browser except this one." }
+                label { class: "field", span { "Current password" }
+                    input { class: "input", r#type: "password", autocomplete: "current-password", value: "{current}", oninput: move |e| current.set(e.value()) }
+                }
+            } else {
+                Banner { kind: "warn", icon: "alert",
+                    "No password yet: browsers on other computers can't sign in until one is set."
+                    if let Some(c) = code { " Or enter the setup code " b { class: "mono", "{c}" } " on the sign-in page." }
+                }
+            }
+            label { class: "field", span { "New password (at least {crate::auth::MIN_PASSWORD} characters)" }
+                input { class: "input", r#type: "password", autocomplete: "new-password", value: "{new}", oninput: move |e| new.set(e.value()) }
+            }
+            label { class: "field", span { "Repeat the new password" }
+                input { class: "input", r#type: "password", autocomplete: "new-password", value: "{confirm}", oninput: move |e| confirm.set(e.value()) }
+            }
+            div { class: "row",
+                button { class: "btn primary", onclick: move |_| {
+                    let (cur, pw, again) = (current(), new(), confirm());
+                    if let Err(e) = crate::auth::check_new_password(&pw, &again) { toast.err(e.to_string()); return; }
+                    let keep = keep.clone();
+                    run_job(&s1, toast, move |st| async move {
+                        if crate::auth::has_password(&st) && !crate::auth::verify_async(&st, cur).await {
+                            anyhow::bail!("the current password is wrong");
+                        }
+                        let hash = tokio::task::spawn_blocking(move || crate::auth::hash_password(&pw)).await??;
+                        crate::auth::set_password(&st, hash, Some(&keep).filter(|k| !k.is_empty()).map(|k| k.as_str()))?;
+                        st.notify();
+                        Ok("Password saved".to_string())
+                    });
+                    current.set(String::new());
+                    new.set(String::new());
+                    confirm.set(String::new());
+                }, Icon { name: "key" } if has { "Change password" } else { "Set password" } }
+                if has {
+                    button { class: "btn ghost", title: "Every other browser has to sign in again", onclick: move |_| {
+                        let keep = Some(keep2.as_str()).filter(|k| !k.is_empty());
+                        toast.result(crate::auth::sign_out_everywhere(&s2, keep), "Every other browser is signed out");
+                    }, Icon { name: "logout" } "Sign out other browsers" }
+                }
             }
         }
     }
