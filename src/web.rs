@@ -52,12 +52,19 @@ pub fn router(state: Shared) -> Router {
         .route("/login", post(login))
         .route("/setup", post(setup))
         .route("/logout", post(logout))
-        .route("/assets/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLE) }))
-        .route("/assets/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], APP_JS) }))
-        .route("/assets/logo.svg", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], LOGO) }))
-        .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], LOGO) }))
+        .route("/assets/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
+        .route("/assets/app.js", get(|| async { asset("text/javascript; charset=utf-8", APP_JS) }))
+        .route("/assets/logo.svg", get(|| async { asset("image/svg+xml", LOGO) }))
+        .route("/favicon.ico", get(|| async { asset("image/svg+xml", LOGO) }))
         .layer(middleware::from_fn(security_headers))
         .with_state(web)
+}
+
+/// Assets are built into the program. `no-cache` makes browsers and proxies (Cloudflare caches `.js` / `.css`
+/// for hours by default) ask again, so an update's new script is used at once; the pages also link them with
+/// `?v=<version>`, which gets past copies cached before this header existed.
+fn asset(content_type: &'static str, body: &'static str) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache")], body)
 }
 
 /// Headers for every response. LiveView's glue is an inline script, so `script-src` isn't
@@ -246,7 +253,7 @@ start-up banner; on AutoNode, the website's Logs). On the computer running Hyve 
     };
     format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hyve</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css"></head>
+<title>Hyve</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css?v={VERSION}"></head>
 <body class="locked"><main class="lock-card glass"><img src="/assets/logo.svg" width="64" alt="">
 {body}<p class="muted small">v{VERSION} · Made by Akulav</p></main></body></html>"#
     )
@@ -346,10 +353,10 @@ async fn index() -> impl IntoResponse {
     Html(format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hyve</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css"></head>
+<title>Hyve</title><link rel="icon" href="/assets/logo.svg"><link rel="stylesheet" href="/assets/style.css?v={VERSION}"></head>
 <body><div id="main"><div class="boot"><img src="/assets/logo.svg" width="72" alt=""><p>Connecting…</p></div></div>
 <div id="conn-lost">Connection lost - reconnecting…</div>
-<script src="/assets/app.js"></script>
+<script src="/assets/app.js?v={VERSION}"></script>
 {glue}
 </body></html>"#
     ))

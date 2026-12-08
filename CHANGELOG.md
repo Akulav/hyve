@@ -5,6 +5,12 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-08
+### Fixed
+- **Backup import did nothing behind Cloudflare:** Cloudflare kept serving the previous version's script for hours,
+  and that script sent dropped files to the mods upload instead. The page now links its script and style with the
+  version (`app.js?v=…`) and sends them with `Cache-Control: no-cache`, so an update's new script is used right away.
+
 ## [0.12.0] - 2026-12-08
 ### Added
 - **Import backups:** drop a `.zip` on a server's Backups tab (or choose one): a backup from another Hyve, a zipped
