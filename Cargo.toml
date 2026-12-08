@@ -1,7 +1,7 @@
 [package]
 name = "hyve"
 # The app version. scripts/bump-version.ps1 keeps Cargo.lock, the setup script and CHANGELOG.md in sync.
-version = "0.12.2"
+version = "0.13.0"
 description = "Hyve - run and manage Hytale and Minecraft servers from one place. Made by Akulav."
 authors = ["Akulav"]
 edition = "2024"
@@ -10,11 +10,11 @@ repository = "https://github.com/Akulav/hyve"
 publish = false
 
 [features]
-# `desktop` opens a native window (wry/tao) on Windows and macOS. Linux never links a web view (no GTK /
-# WebKit needed): its desktop mode shows the UI in a browser app window, so one Linux binary also runs
-# headless on servers. Without the feature, Windows / macOS use that browser window too.
+# `desktop` opens a native window (wry/tao) on Windows. Linux never links a web view (no GTK / WebKit
+# needed): its desktop mode shows the UI in a browser app window, so one Linux binary also runs headless
+# on servers. Without the feature, Windows uses that browser window too.
 default = ["desktop"]
-desktop = ["dep:wry", "dep:tao", "dep:png", "dep:muda"]
+desktop = ["dep:wry", "dep:tao", "dep:png"]
 
 [dependencies]
 anyhow = "1"
@@ -42,21 +42,15 @@ tower-http = { version = "0.6", features = ["compression-gzip"] }
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-# desktop window (Windows: WebView2, macOS: WKWebView; not on Linux)
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+# desktop window (Windows: WebView2; not on Linux)
+[target.'cfg(windows)'.dependencies]
 png = { version = "0.18", optional = true }
 tao = { version = "0.37", optional = true }
 wry = { version = "0.57", optional = true }
-
-[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-# macOS needs an app menu for Cmd+C / Cmd+V / Cmd+Q in the window
-[target.'cfg(target_os = "macos")'.dependencies]
-muda = { version = "0.17", optional = true }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

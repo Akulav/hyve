@@ -78,11 +78,13 @@ fn asset(headers: &HeaderMap, content_type: &'static str, body: &'static str) ->
     ([(header::CONTENT_TYPE, HeaderValue::from_static(content_type)), (header::ETAG, etag), cache], body).into_response()
 }
 
-/// Headers for every response. LiveView's glue is an inline script, so `script-src` isn't
-/// restricted; framing, plugins, `<base>` and foreign form targets are.
+/// Headers for every response. LiveView's glue is an inline script that runs `new Function`, so scripts
+/// stay limited to this site but may be inline / eval'd; connections, images, framing, plugins, `<base>`
+/// and foreign form targets are locked down.
 async fn security_headers(req: Request, next: Next) -> Response {
     let path = req.uri().path();
     let no_store = matches!(path, "/" | "/login" | "/setup" | "/logout");
+    let https = peer_of(&req).is_some_and(|p| proxied_https(p, req.headers()));
     let mut resp = next.run(req).await;
     let no_store = no_store || resp.status() == StatusCode::UNAUTHORIZED;
     let h = resp.headers_mut();
@@ -92,8 +94,16 @@ async fn security_headers(req: Request, next: Next) -> Response {
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     h.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"),
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;              connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+        ),
     );
+    h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
+    h.insert("permissions-policy", HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=(), usb=()"));
+    if https {
+        h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
+    }
     if no_store {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
@@ -170,6 +180,13 @@ fn cookie_value(headers: &HeaderMap) -> Option<String> {
 
 /// WebSocket, API calls and forms must come from our own page (no cross-site requests).
 fn same_origin(headers: &HeaderMap) -> bool {
+    // browsers say where a request comes from: anything but our own page (or a typed address) is refused
+    // (opening the panel from a link elsewhere is a navigation, which is fine; a form posted from elsewhere
+    // still carries a foreign Origin below)
+    let fetch = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    if fetch("sec-fetch-mode") != Some("navigate") && fetch("sec-fetch-site").is_some_and(|v| !matches!(v, "same-origin" | "none")) {
+        return false;
+    }
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
     origin.split_once("://").map(|(_, h)| h) == Some(host)
@@ -411,16 +428,21 @@ async fn upload_mods(State(web): State<Web>, Path(id): Path<String>, mut form: M
         match form.next_field().await {
             Ok(Some(field)) => {
                 let name = field.file_name().unwrap_or_default().to_string();
-                match field.bytes().await {
-                    Ok(bytes) => {
-                        let (st, i, n) = (state.clone(), id.clone(), name.clone());
-                        match tokio::task::spawn_blocking(move || crate::instance::add_mod(&st, &i, &n, &bytes)).await {
+                // streamed to disk piece by piece: a big mod never sits in memory whole
+                let tmp = state.paths.tmp.join(format!("mod-{}.part", uuid::Uuid::new_v4().simple()));
+                match stream_to_file(field, &tmp).await {
+                    Ok(()) => {
+                        let (st, i, n, t) = (state.clone(), id.clone(), name.clone(), tmp.clone());
+                        match tokio::task::spawn_blocking(move || crate::instance::add_mod_file(&st, &i, &n, &t)).await {
                             Ok(Ok(n)) => saved.push(n),
                             Ok(Err(e)) => errors.push(format!("{e:#}")),
                             Err(e) => errors.push(e.to_string()),
                         }
                     }
-                    Err(e) => errors.push(format!("{name}: {e}")),
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&tmp).await;
+                        errors.push(format!("{name}: {e}"));
+                    }
                 }
             }
             Ok(None) => break,
@@ -437,9 +459,22 @@ async fn upload_mods(State(web): State<Web>, Path(id): Path<String>, mut form: M
     (code, axum::Json(serde_json::json!({ "saved": saved, "errors": errors }))).into_response()
 }
 
+async fn stream_to_file(mut field: axum::extract::multipart::Field<'_>, to: &std::path::Path) -> anyhow::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    if let Some(dir) = to.parent() {
+        tokio::fs::create_dir_all(dir).await?;
+    }
+    let mut f = tokio::fs::File::create(to).await?;
+    while let Some(chunk) = field.chunk().await? {
+        f.write_all(&chunk).await?;
+    }
+    f.flush().await?;
+    Ok(())
+}
+
 /// Backup imports arrive in pieces (app.js sends 16 MiB), so a proxy's upload limit (Cloudflare: 100 MB)
 /// doesn't stop a big world.
-const IMPORT_CHUNK_MAX: usize = 64 * 1024 * 1024;
+const IMPORT_CHUNK_MAX: usize = 20 * 1024 * 1024;
 const IMPORT_MAX: u64 = 64 * 1024 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -619,6 +654,13 @@ mod tests {
         assert!(same_origin(&h));
         h.insert(header::ORIGIN, HeaderValue::from_static("http://evil.example"));
         assert!(!same_origin(&h));
+        // a script on another site can't reach the API, but a link from another site still opens the panel
+        h.insert(header::ORIGIN, HeaderValue::from_static("http://127.0.0.1:7520"));
+        h.insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        h.insert("sec-fetch-mode", HeaderValue::from_static("cors"));
+        assert!(!same_origin(&h));
+        h.insert("sec-fetch-mode", HeaderValue::from_static("navigate"));
+        assert!(same_origin(&h));
         assert!(auth::same("abc", "abc") && !auth::same("abc", "abd") && !auth::same("abc", "ab"));
     }
 

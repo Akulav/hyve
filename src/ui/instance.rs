@@ -672,6 +672,16 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
     let mems = [1024u32, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768];
     let hytale = inst.game == Game::Hytale;
     let shared = instance::port_shared_with(&state, &id, inst.game, f.port).join(", ");
+    let tuning_note = {
+        let cores = crate::sizing::cores();
+        let java = if hytale { 25 } else { inst.java_major.max(8) };
+        let own_gc = crate::process::split_args(&f.jvm_args).iter().any(|a| a.starts_with("-XX:+Use") && a.ends_with("GC"));
+        if own_gc {
+            "Your JVM arguments choose the collector; Hyve only fixes the heap and adds safe extras.".to_string()
+        } else {
+            format!("{cores} cores: {}. When the RAM allows, the heap starts at Max RAM (no resizing pauses); otherwise Min RAM applies.", crate::sizing::collector(inst.game, cores, f.max_memory_mb, java).describe())
+        }
+    };
     let java_hint = if hytale {
         "the Java 25 from Settings".to_string()
     } else if inst.java_major > 0 {
@@ -723,7 +733,7 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                                 s1.update_instance(&i1, |i| {
                                     i.name = f.name.clone(); i.port = f.port; i.min_memory_mb = f.min_memory_mb; i.max_memory_mb = f.max_memory_mb;
                                     i.patchline = f.patchline.clone(); i.offline_auth = f.offline_auth; i.use_aot = f.use_aot;
-                                    i.disable_sentry = f.disable_sentry; i.auto_restart = f.auto_restart; i.jvm_args = f.jvm_args.clone(); i.server_args = f.server_args.clone();
+                                    i.disable_sentry = f.disable_sentry; i.auto_restart = f.auto_restart; i.auto_tune = f.auto_tune; i.jvm_args = f.jvm_args.clone(); i.server_args = f.server_args.clone();
                                     i.java_path = f.java_path.trim().to_string();
                                 })
                             })();
@@ -740,6 +750,10 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                     Check { label: "Offline auth mode (--auth-mode offline, for LAN tests)", checked: f.offline_auth, onchange: move |v| form.write().offline_auth = v }
                     Check { label: "Use the AOT cache for faster starts (HytaleServer.aot)", checked: f.use_aot, onchange: move |v| form.write().use_aot = v }
                     Check { label: "Disable Sentry crash reports (--disable-sentry, for mod development)", checked: f.disable_sentry, onchange: move |v| form.write().disable_sentry = v }
+                }
+                Check { label: "Tune Java to this computer (garbage collector, fixed heap)", checked: f.auto_tune, onchange: move |v| form.write().auto_tune = v }
+                if f.auto_tune {
+                    small { class: "field-note", "{tuning_note}" }
                 }
                 label { class: "field", span { "Extra JVM arguments" } input { class: "input mono", placeholder: "-XX:+UseG1GC", value: "{f.jvm_args}", oninput: move |e| form.write().jvm_args = e.value() } }
                 label { class: "field", span { "Extra server arguments" }

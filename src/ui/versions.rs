@@ -18,7 +18,6 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
     let instances = state.instances.read().clone();
     let tasks: Vec<_> = state.tasks.read().iter().filter(|t| t.instance.is_none() && (t.status == TaskStatus::Running || crate::state::now_ms() - t.ended_at.unwrap_or(0) < 120_000)).cloned().collect();
     let (s1, s2, s3, s4) = (state.clone(), state.clone(), state.clone(), state.clone());
-    let mac = cfg!(target_os = "macos");
     let signed_in = versions::downloader_signed_in(&state);
     let mc_jars = crate::minecraft::cached_jars(&state);
 
@@ -32,9 +31,7 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
                     h3 { "Official downloader" }
                     p { class: "muted small", "Fetched and run for you. The first time, approve a sign-in code with the Hytale account that owns the game - no token to paste." }
                     div { class: "source-body",
-                        if mac {
-                            p { class: "warn-text small", "Hypixel publishes the downloader for Windows and Linux only. Use the launcher import on a Mac." }
-                        } else if signed_in {
+                        if signed_in {
                             div { class: "account-row",
                                 span { class: "pill running sm", "Signed in" }
                                 span { class: "muted small grow", "login saved" }
@@ -50,8 +47,8 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
                         }
                     }
                     div { class: "source-actions",
-                        button { class: "btn primary", disabled: mac, onclick: move |_| { actions::download_version(&s1, "release"); toast.ok("Download started"); }, "Latest release" }
-                        button { class: "btn", disabled: mac, onclick: move |_| { actions::download_version(&s2, "pre-release"); toast.ok("Download started"); }, "Pre-release" }
+                        button { class: "btn primary", onclick: move |_| { actions::download_version(&s1, "release"); toast.ok("Download started"); }, "Latest release" }
+                        button { class: "btn", onclick: move |_| { actions::download_version(&s2, "pre-release"); toast.ok("Download started"); }, "Pre-release" }
                     }
                 }
                 div { class: "panel glass source",

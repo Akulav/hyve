@@ -37,10 +37,6 @@ fn candidates() -> Vec<PathBuf> {
                 out.push(b.join("Google/Chrome/Application/chrome.exe"));
             }
         }
-    } else if cfg!(target_os = "macos") {
-        for app in ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"] {
-            out.push(PathBuf::from(format!("/Applications/{app}.app/Contents/MacOS/{app}")));
-        }
     }
     out.retain(|p| p.is_file());
     out

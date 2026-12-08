@@ -1,19 +1,19 @@
 # CLAUDE.md – Hyve
 
 Hyve (made by **Akulav**) runs and manages Hytale and Minecraft (Java Edition: vanilla, Fabric, Quilt, Forge,
-NeoForge) dedicated servers on **Windows x64, Linux x64 and macOS (Apple Silicon)**. Pure Rust: tokio + axum
+NeoForge) dedicated servers on **Windows x64 and Linux x64** (macOS support was removed in 0.13.0 at the owner's
+request: don't bring it back). Pure Rust: tokio + axum
 backend, Dioxus 0.7 **LiveView** UI (components rendered on the server, shown over a WebSocket), a wry/tao desktop
-window on Windows/macOS (a Chromium-family `--app` browser window on Linux) that just displays that UI, and a
+window on Windows (a Chromium-family `--app` browser window on Linux) that just displays that UI, and a
 headless mode that serves it as a web panel. Dev machine: Windows 11. The GitHub repo is `Akulav/hyve` (earlier
 names `hytale-server-orchestrator` / `hytale-minecraft-server-orchestrator`; GitHub redirects them, which installed
-copies before 0.7 still use). Support for upgrading from the pre-0.4 HyOrchestrator name and the pre-0.6.1 macOS
-layout was removed in 0.7.0: don't bring it back.
+copies before 0.7 still use). Support for upgrading from the pre-0.4 HyOrchestrator name was removed in 0.7.0: don't bring it back.
 
 ## Always: bump the version, prove it works, commit
 The owner wants every change set to ship as a release. For **every** change (feature, fix, cleanup):
 1. Note it under `## [Unreleased]` in `CHANGELOG.md`, then run `scripts\bump-version.ps1` with `patch`
    (fixes / cleanup), `minor` (anything user-visible added) or `major` (only when asked). It updates `Cargo.toml`,
-   `Cargo.lock`, `installer/hyve.iss`, `installer/Info.plist` and turns `[Unreleased]` into the version.
+   `Cargo.lock`, `installer/hyve.iss` and turns `[Unreleased]` into the version.
    Not optional, don't ask.
 2. Verify before saying it is done, and report each result honestly (paste failures):
    - `cargo clippy --all-targets -- -D warnings` **and** `cargo clippy --all-targets --no-default-features -- -D warnings`
@@ -28,32 +28,32 @@ The owner wants every change set to ship as a release. For **every** change (fea
    publishes the release) stays the user's call; they push from GitHub Desktop.
 
 ## Build & run
-- `cargo build` (default feature `desktop` = native window on Windows/macOS; `cfg(native_window)` from build.rs) /
+- `cargo build` (default feature `desktop` = native window on Windows; `cfg(native_window)` from build.rs) /
   `cargo build --no-default-features` (no native window: desktop mode uses `browser.rs` like Linux always does).
   `run.bat` builds release + setup into `dist\` and launches.
 - git is not on PATH: use GitHub Desktop's `%LOCALAPPDATA%\GitHubDesktop\app-*\resources\app\git\cmd\git.exe`.
 - `assets/` (style.css, app.js, logo.svg, icon.png) are **embedded at compile time**: rebuild after editing them.
-- Icons: `scripts\make-icons.ps1` draws `assets/icon.png`, `icon-1024.png`, `icon.ico` (System.Drawing).
-- Linux never links GTK/WebKit (wry/tao are `cfg(not(target_os = "linux"))` deps): one Linux binary for desktops
-  and servers. Linux/macOS-only code (`cfg(target_os = "linux")` in process.rs / selfinstall.rs, `cfg(unix)` in
-  updater.rs / selfinstall.rs) can't be built here (no cross C compiler for `ring`): keep it small, review it by hand,
-  and let CI check it.
+- Icons: `scripts\make-icons.ps1` draws `assets/icon.png`, `icon.ico` (System.Drawing).
+- Linux never links GTK/WebKit (wry/tao are `cfg(windows)` deps): one Linux binary for desktops
+  and servers. Linux-only code (`cfg(target_os = "linux")` in process.rs / selfinstall.rs / main.rs, `cfg(unix)` in
+  updater.rs / selfinstall.rs) can't be linked here, but it can be clippy-checked: point
+  `CC_x86_64_unknown_linux_gnu` / `AR_x86_64_unknown_linux_gnu` at a stub that only creates the `-o` / `.a` file and run
+  `cargo clippy --target x86_64-unknown-linux-gnu --all-targets -- -D warnings` (check never links).
 
 ## Releases
 - `.github/workflows/build.yml`: `checks` (versions agree incl. CHANGELOG section, clippy desktop + headless, tests,
-  setup compiles) on ubuntu-22.04 / windows / macos → on a push to `main` whose version has no release: build
-  Windows (setup), Linux (one binary, checked to not link GTK/WebKit), macOS arm64 (the binary, ad-hoc signed) →
+  setup compiles) on ubuntu-22.04 / windows → on a push to `main` whose version has no release: build
+  Windows (setup), Linux (one binary, checked to not link GTK/WebKit) →
   `SHA256SUMS.txt` → tag `vX.Y.Z` + release (notes = the version's CHANGELOG section). **Never create `v*` tags by hand.**
-- **Exactly 3 binaries per release, one per OS, the same file for install and update** (owner's rule, like
-  fast-file-recovery): `Hyve-setup.exe`, `hyve-linux-x64`, `hyve-macos-arm64`, plus `SHA256SUMS.txt`. Installed
+- **Exactly 2 binaries per release, one per OS, the same file for install and update** (owner's rule, like
+  fast-file-recovery): `Hyve-setup.exe`, `hyve-linux-x64`, plus `SHA256SUMS.txt`. Installed
   copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies.
   The updater only downloads from `https://github.com/Akulav/hyve/releases/download/…` (`updater::from_our_releases`).
-- Linux/macOS install themselves (`selfinstall.rs`): run from outside the install, desktop mode shows a dashboard
+- Linux installs itself (`selfinstall.rs`): run from outside the install, desktop mode shows a dashboard
   banner with an **install folder** field (Install / Update an older install / Just run it); `--install
   [--install-dir <folder>]`, `--uninstall [--delete-data]` in a terminal. The folder is remembered in
-  `<config dir>/Hyve/install-dir`. Linux: `<folder>/hyve` (default `~/.local/share/Hyve`) + `~/.local/bin/hyve` link
-  + `.desktop` + hicolor icon. macOS: builds `<folder>/Hyve.app` (default `~/Applications/Hyve`; Info.plist from
-  `installer/Info.plist` with the version, icns from the PNGs, quarantine removed, ad-hoc signed). Installed data =
+  `<config dir>/Hyve/install-dir`. `<folder>/hyve` (default `~/.local/share/Hyve`) + `~/.local/bin/hyve` link
+  + `.desktop` + hicolor icon. Installed data =
   `<folder>/data` (owner's rule, like akulav-mc-launcher: **everything in the install folder**); data next to a
   "just run" copy moves along.
 - Web sign-in (`auth.rs`, since 0.11): password (Argon2id) + `hyve_session` cookie sessions (`sessions.json`, hashes only); the
@@ -69,9 +69,9 @@ src/
   state.rs      AppState (Paths, Settings, InstanceConfig registry, per-instance Runtime, tasks, host stats), JSON persistence
   web.rs        axum router: sign-in pages, session auth, LiveView WebSocket, assets, mod uploads, /api/status
   auth.rs       panel password (Argon2), setup code, cookie sessions, --reset-password
-  desktop.rs    tao + wry window on http://127.0.0.1:<port> (Windows/macOS only); close = stop servers + quit; macOS menu (muda)
+  desktop.rs    tao + wry window on http://127.0.0.1:<port> (Windows only); close = stop servers + quit
   browser.rs    Linux desktop mode: Chrome/Chromium/Edge/Brave --app window on its own profile (closing it quits), else default browser
-  selfinstall.rs  Linux/macOS self-install / update of an installed copy / --install / --uninstall
+  selfinstall.rs  Linux self-install / update of an installed copy / --install / --uninstall
   ui/           Dioxus components: mod.rs (App, sidebar, toasts, run_job), dashboard, instance (tabs), minecraft (worlds, properties, software), create, versions, settings (+About), widgets
   process.rs    java command line (Hytale / Minecraft launch), spawn (std Command → tokio), console pump + parsing (players, auth link, ready), stop/kill/restart, op
   minecraft.rs  Minecraft: catalog (Mojang/Fabric/Quilt/Forge/NeoForge metadata), install per loader, launch args (run.sh/run.bat parsing), worlds, backup items, EULA
@@ -82,16 +82,19 @@ src/
                 (layout detection; uploads arrive in 16 MiB pieces at /api/instances/{id}/backups/import)
   actions.rs    background tasks: 1-click update, version switch, backup/restore, downloads, Java install
   java.rs       Java detection (setting, managed copies, JAVA_HOME, PATH, then vendor/package-manager folders; `java -version` cached per file), Temurin install (Adoptium API)
-  sizing.rs     RAM-aware default heap for new servers, over-commit warning at start (the JVM sizes its own threads)
+  sizing.rs     RAM-aware default heap, over-commit warning, GC auto-tuning (`tuned_jvm_flags`: tuned G1, or generational
+                ZGC on Java 21+ / 8+ cores / 6+ GB Minecraft heaps; Hytale stays G1 for its AOT cache; the user's JVM
+                options win; `-Xms`=`-Xmx` + AlwaysPreTouch only when the heap fits the RAM, `process::Machine`)
   account.rs    Hytale account: device-code sign-in once (client hytale-server), refresh-token rotation (saved
                 under a lock), game session per server start → HYTALE_SERVER_SESSION/IDENTITY_TOKEN + --owner-uuid
   login.rs      parses sign-in prompts (downloader + server console) for the LoginCard; auto-open in desktop mode
   net.rs        LAN IP, public IP (api.ipify.org, every 30 min) for the Connect panel's Copy buttons
-  telemetry.rs  2 s sampler (sysinfo): machine + per-server CPU/RAM/players history
+  telemetry.rs  2 s sampler (sysinfo): machine + per-server CPU/RAM/players history; idle (no panel, no server) = no
+                sampling; on Linux it also returns freed heap to the OS (`malloc_trim`; glibc arenas capped at 2)
   updater.rs    GitHub releases check, SHA-256 verified install, Windows setup / Unix swap + relaunch
   archive.rs    zip extract/pack, tree copy; download.rs HTTP download with task progress
 assets/         style.css (dark theme in the tokens shared by Akulav's apps, from auto-node's app.css: tokens in the first :root, spacing scale in the second), app.js (drag & drop uploads, connection hint), logo.svg, icons
-installer/      hyve.iss, Info.plist
+installer/      hyve.iss
 scripts/        bump-version.ps1, make-icons.ps1
 ```
 
@@ -130,8 +133,7 @@ scripts/        bump-version.ps1, make-icons.ps1
   Forge 47.4.28 / 1.20.1 all install, start ("Done (…)!" → Running), stop and back up.
 
 ## Conventions & gotchas
-- Data folder (`Paths::default_root`): `data/` in the install folder (next to the program; on macOS next to
-  `Hyve.app`); per-user folder only for builds from source (`…/target/…`), an app straight in `Applications/`, or a
+- Data folder (`Paths::default_root`): `data/` in the install folder (next to the program); per-user folder only for builds from source (`…/target/…`), an app straight in `Applications/`, or a
   read-only program folder. Per-user data is never moved; only a "just run" copy's own `data/` moves into the
   install folder (`state::move_tree`, copies across drives). Temporary files go to `data/tmp`, never the system temp
   folder. Never test against the real `%LOCALAPPDATA%\Hyve\data`.
@@ -147,13 +149,15 @@ scripts/        bump-version.ps1, make-icons.ps1
 - LiveView appends the app next to the `.boot` placeholder in `#main` (CSS hides it). `app.js` must load **before**
   the LiveView glue (it wraps `WebSocket` for the connection hint).
 - Don't reuse the `.input` CSS class for non-inputs (log lines use `ln cmd`).
-- Web panel: every response gets security headers (`web::security_headers`); 20 wrong passwords / codes / links per 10 min per address → 429 (loopback exempt;
+- Web panel: every response gets security headers (`web::security_headers`: CSP with `'unsafe-eval'` because LiveView's glue runs
+  `new Function`, COOP/CORP, HSTS behind an HTTPS proxy); API / WebSocket / forms refuse a foreign `Origin` or a
+  cross-site `Sec-Fetch-Site` (navigations from links stay allowed); Hyve's JSON files are written 0600 on Linux; 20 wrong passwords / codes / links per 10 min per address → 429 (loopback exempt;
   behind a local reverse proxy the address is `X-Real-IP` / last `X-Forwarded-For`, believed only from loopback).
 - AutoNode (Akulav/auto-node) hosts Hyve as a Rust website: it builds `target/release/hyve` and sets `PORT`,
   `HOST=127.0.0.1`, `DATA_DIR` (`main::apply_env`, headless only; `HYVE_*` always). Its unit stops a site after 15 s
   (`KillMode=mixed`).
 - The desktop window stays tao + wry showing the LiveView UI (native title bar = full-size Windows 11 caption buttons). A GPUI rewrite was assessed in 2026-11 and deferred: it would be a second, native copy of the whole UI next to the web panel.
-- Branding: "Made by Akulav" in the sidebar, About, headless banner, exe/setup version info, Info.plist.
+- Branding: "Made by Akulav" in the sidebar, About, headless banner, exe/setup version info.
 - Windows release builds use the GUI subsystem; `attach_console()` makes `--headless/--version/--help` print.
 
 ## graphify

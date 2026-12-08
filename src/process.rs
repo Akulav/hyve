@@ -82,19 +82,56 @@ pub(crate) fn split_args(s: &str) -> Vec<String> {
     out
 }
 
-/// The full argument list after `java` (JVM options, jar, server options).
-pub fn server_args(inst: &InstanceConfig, assets: &std::path::Path, has_aot: bool) -> Vec<String> {
+/// What the JVM options are tuned to.
+#[derive(Clone, Copy, Debug)]
+pub struct Machine {
+    pub cores: usize,
+    /// The heap fits in the RAM left beside the other servers: it can be committed up front.
+    pub roomy: bool,
+}
+
+impl Machine {
+    pub fn for_start(state: &Shared, id: &str, inst: &InstanceConfig) -> Self {
+        let total = crate::sizing::total_ram_mb(state);
+        let committed = crate::sizing::committed_heap_mb(state, Some(id));
+        Self { cores: crate::sizing::cores(), roomy: crate::sizing::overcommit_warning(total, committed, inst.max_memory_mb as u64).is_none() }
+    }
+}
+
+/// Heap options and the JVM options tuned to the machine, then the user's own.
+pub fn jvm_options(inst: &InstanceConfig, m: Machine, java_major: u32) -> Vec<String> {
     let mut a = Vec::new();
-    if inst.min_memory_mb > 0 {
+    let user = split_args(&inst.jvm_args);
+    // a tight machine keeps the growing heap: committing it all up front would push it into swap
+    let pin = inst.auto_tune && inst.max_memory_mb > 0 && m.roomy;
+    if pin {
+        // a heap that never grows or shrinks: no resizing collections in the middle of a game
+        a.push(format!("-Xms{}M", inst.max_memory_mb));
+    } else if inst.min_memory_mb > 0 {
         a.push(format!("-Xms{}M", inst.min_memory_mb.min(inst.max_memory_mb.max(inst.min_memory_mb))));
     }
     if inst.max_memory_mb > 0 {
         a.push(format!("-Xmx{}M", inst.max_memory_mb));
     }
-    if inst.use_aot && has_aot {
-        a.push("-XX:AOTCache=HytaleServer.aot".into());
+    if inst.auto_tune {
+        let mut tuned = crate::sizing::tuned_jvm_flags(inst.game, m.cores, inst.max_memory_mb, java_major, &user);
+        if !pin {
+            tuned.retain(|f| f != "-XX:+AlwaysPreTouch");
+        }
+        a.extend(tuned);
     }
-    a.extend(split_args(&inst.jvm_args));
+    a.extend(user);
+    a
+}
+
+/// The full argument list after `java` (JVM options, jar, server options).
+pub fn server_args(inst: &InstanceConfig, assets: &std::path::Path, has_aot: bool, m: Machine) -> Vec<String> {
+    let mut a = jvm_options(inst, m, 25);
+    if inst.use_aot && has_aot {
+        // before the jar, after the heap: the cache is checked against the options above
+        let at = a.iter().position(|x| x.starts_with("-Xmx")).map(|i| i + 1).unwrap_or(0);
+        a.insert(at, "-XX:AOTCache=HytaleServer.aot".into());
+    }
     a.push("-jar".into());
     a.push("HytaleServer.jar".into());
     a.push("--assets".into());
@@ -147,7 +184,7 @@ async fn hytale_launch(state: &Shared, id: &str, inst: &InstanceConfig) -> Resul
         bail!("Assets.zip of version {} is missing - download the version again", inst.version);
     }
     let java = if inst.java_path.trim().is_empty() { crate::java::require(state).await? } else { std::path::PathBuf::from(inst.java_path.trim()) };
-    let mut args = server_args(inst, &assets, dir.join("HytaleServer.aot").is_file());
+    let mut args = server_args(inst, &assets, dir.join("HytaleServer.aot").is_file(), Machine::for_start(state, id, inst));
     let mut env = vec![
         // the orchestrator handles updates (versions + 1-click update); the server's own updater would
         // fight with it
@@ -189,7 +226,7 @@ async fn minecraft_launch(state: &Shared, id: &str, inst: &InstanceConfig) -> Re
             bail!("this server needs Java {major} - installing it now (see Tasks); press Start again when it is done");
         }
     };
-    Ok(Launch { java, args: crate::minecraft::launch_args(inst), env: Vec::new(), notes: Vec::new() })
+    Ok(Launch { java, args: crate::minecraft::launch_args(inst, Machine::for_start(state, id, inst)), env: Vec::new(), notes: Vec::new() })
 }
 
 pub async fn start(state: &Shared, id: &str) -> Result<()> {
@@ -677,7 +714,11 @@ pub async fn stop(state: &Shared, id: &str) -> Result<()> {
         if tokio::time::Instant::now() > deadline {
             state.system_log(id, format!("No exit after {} s - killing the server", STOP_TIMEOUT.as_secs()));
             kill(state, id);
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            // wait for the exit to be recorded, so a restart right after doesn't find it "still running"
+            let reaped = tokio::time::Instant::now() + Duration::from_secs(10);
+            while state.with_runtime(id, |r| r.pid.is_some() && r.pid == pid) && tokio::time::Instant::now() < reaped {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
             break;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -740,14 +781,25 @@ mod tests {
 
     #[test]
     fn builds_server_command_line() {
-        let inst = InstanceConfig { port: 5521, max_memory_mb: 6144, min_memory_mb: 2048, offline_auth: true, jvm_args: "-XX:+UseG1GC \"-Dname=a b\"".into(), server_args: "--disable-sentry".into(), ..Default::default() };
-        let a = server_args(&inst, std::path::Path::new("/data/versions/v1/Assets.zip"), true);
+        let mut inst = InstanceConfig { port: 5521, max_memory_mb: 6144, min_memory_mb: 2048, offline_auth: true, auto_tune: false, jvm_args: "-XX:+UseG1GC \"-Dname=a b\"".into(), server_args: "--disable-sentry".into(), ..Default::default() };
+        let m = Machine { cores: 4, roomy: true };
+        let a = server_args(&inst, std::path::Path::new("/data/versions/v1/Assets.zip"), true, m);
         let s = a.join(" ");
         assert!(s.starts_with("-Xms2048M -Xmx6144M -XX:AOTCache=HytaleServer.aot -XX:+UseG1GC -Dname=a b -jar HytaleServer.jar"), "{s}");
         assert!(s.contains("--assets /data/versions/v1/Assets.zip --bind 0.0.0.0:5521 --auth-mode offline"), "{s}");
         assert!(a.contains(&"-Dname=a b".to_string()));
-        let no_aot = server_args(&inst, std::path::Path::new("A.zip"), false);
+        let no_aot = server_args(&inst, std::path::Path::new("A.zip"), false, m);
         assert!(!no_aot.iter().any(|x| x.contains("AOTCache")));
+        // tuned: pinned heap, the tuning, then the user's own options (their collector choice wins)
+        inst.auto_tune = true;
+        let s = server_args(&inst, std::path::Path::new("A.zip"), true, m).join(" ");
+        assert!(s.starts_with("-Xms6144M -Xmx6144M -XX:AOTCache=HytaleServer.aot -XX:+DisableExplicitGC"), "{s}");
+        inst.jvm_args.clear();
+        let s = server_args(&inst, std::path::Path::new("A.zip"), true, Machine { cores: 2, roomy: true }).join(" ");
+        assert!(s.contains("-XX:+UseG1GC -XX:+ParallelRefProcEnabled") && s.contains("-XX:ConcGCThreads=1 -XX:+AlwaysPreTouch"), "{s}");
+        // short on RAM: the heap may grow as before, nothing is committed up front
+        let s = server_args(&inst, std::path::Path::new("A.zip"), true, Machine { cores: 2, roomy: false }).join(" ");
+        assert!(s.starts_with("-Xms2048M -Xmx6144M") && !s.contains("AlwaysPreTouch"), "{s}");
     }
 
     #[test]

@@ -1,13 +1,12 @@
 //! In-app updates from the GitHub releases of Akulav/hyve: checked 15 s after start
 //! and every 6 hours (setting), or on demand (About → Check for updates).
 //!
-//! A release has exactly three programs - one per system, the same file for the first install and for
+//! A release has exactly two programs - one per system, the same file for the first install and for
 //! updates - plus SHA256SUMS.txt, which every download is checked against first:
 //! - Windows: `Hyve-setup.exe` (Inno Setup). Started on this install's folder with `/SILENT`
 //!   (a progress window, no questions); Hyve stops its servers and ends; the setup replaces the
 //!   program and starts it again.
-//! - Linux: `hyve-linux-x64` (desktop and headless in one), macOS: `hyve-macos-arm64`: the program
-//!   itself, swapped in place (the old one is kept as `.old` until the next start) and started again with
+//! - Linux: `hyve-linux-x64` (desktop and headless in one): the program itself, swapped in place (the old one is kept as `.old` until the next start) and started again with
 //!   the same arguments. The first install is the same file installing itself (selfinstall.rs).
 //!
 //! A copy built on this computer (…/target/…) never replaces itself.
@@ -29,8 +28,6 @@ const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 pub fn asset_name() -> &'static str {
     if cfg!(windows) {
         "Hyve-setup.exe"
-    } else if cfg!(target_os = "macos") {
-        "hyve-macos-arm64"
     } else {
         "hyve-linux-x64"
     }
@@ -303,26 +300,13 @@ pub fn swap(exe: &Path, new: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg_attr(windows, allow(dead_code))]
-pub fn app_bundle(exe: &Path) -> Option<PathBuf> {
-    exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf)
-}
-
 /// Starts the new program after this one has ended, with the same arguments.
 #[cfg(not(windows))]
 fn relaunch(exe: &Path) -> Result<()> {
     use std::os::unix::process::CommandExt;
     let mut cmd = std::process::Command::new("/bin/sh");
-    match app_bundle(exe).filter(|_| cfg!(target_os = "macos")) {
-        Some(bundle) => {
-            let _ = std::process::Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&bundle).status();
-            cmd.arg("-c").arg("sleep 3; open -n \"$0\"").arg(&bundle);
-        }
-        None => {
-            let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--after-update").collect();
-            cmd.arg("-c").arg("sleep 3; exec \"$0\" --after-update \"$@\"").arg(exe).args(args);
-        }
-    }
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--after-update").collect();
+    cmd.arg("-c").arg("sleep 3; exec \"$0\" --after-update \"$@\"").arg(exe).args(args);
     cmd.process_group(0).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     cmd.spawn().map_err(|e| anyhow!("couldn't start the new version: {e} - start Hyve again to run it"))?;
     Ok(())
@@ -397,6 +381,5 @@ mod tests {
     fn self_built_copies_are_detected() {
         assert!(self_built(Path::new("D:/src/hyo/target/release/hyve.exe")));
         assert!(!self_built(Path::new("C:/Users/u/AppData/Local/Hyve/hyve.exe")));
-        assert_eq!(app_bundle(Path::new("/Applications/Hyve.app/Contents/MacOS/hyve")), Some(PathBuf::from("/Applications/Hyve.app")));
     }
 }

@@ -3,7 +3,7 @@
 #   scripts\bump-version.ps1 minor      -> 0.1.0 -> 0.2.0
 #   scripts\bump-version.ps1 major      -> 0.1.0 -> 1.0.0
 #   scripts\bump-version.ps1 1.4.2      -> explicit version
-# Cargo.toml is the source of truth; Cargo.lock, installer\hyve.iss and installer\Info.plist follow.
+# Cargo.toml is the source of truth; Cargo.lock and installer\hyve.iss follow.
 # ASCII only (Windows PowerShell 5.1 reads scripts as ANSI).
 param([string]$Part = "patch")
 $ErrorActionPreference = "Stop"
@@ -38,12 +38,6 @@ $iss = [IO.File]::ReadAllText($issPath)
 $iss = ([regex]'(#define AppVersion ")[^"]+(")').Replace($iss, "`${1}$new`${2}", 1)
 [IO.File]::WriteAllText($issPath, $iss, $utf8)
 
-$plistPath = Join-Path $root "installer\Info.plist"
-$plist = [IO.File]::ReadAllText($plistPath)
-$plist = ([regex]'(<key>CFBundleShortVersionString</key><string>)[^<]+(</string>)').Replace($plist, "`${1}$new`${2}", 1)
-$plist = ([regex]'(<key>CFBundleVersion</key><string>)[^<]+(</string>)').Replace($plist, "`${1}$new`${2}", 1)
-[IO.File]::WriteAllText($plistPath, $plist, $utf8)
-
 $clPath = Join-Path $root "CHANGELOG.md"
 $cl = [IO.File]::ReadAllText($clPath)
 $date = Get-Date -Format "yyyy-MM-dd"
@@ -54,5 +48,5 @@ if ($cl -match '(?m)^## \[Unreleased\]') {
 }
 [IO.File]::WriteAllText($clPath, $cl, $utf8)
 
-Write-Host "Version $current -> $new (Cargo.toml, Cargo.lock, installer\hyve.iss, installer\Info.plist, CHANGELOG.md)"
+Write-Host "Version $current -> $new (Cargo.toml, Cargo.lock, installer\hyve.iss, CHANGELOG.md)"
 Write-Host "Next: check CHANGELOG.md, then  git commit -am `"Release v${new}: <summary>`"  and push main - the Build workflow tags and publishes."

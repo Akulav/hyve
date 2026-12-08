@@ -1,8 +1,8 @@
 //! Sizing servers to the computer: how much heap a new server gets by default, and a warning when the
 //! servers' heaps together ask for more memory than the machine has.
 //!
-//! The JVM already sizes its own thread pools (GC, JIT, common pool) from the cores it sees, so Hyve
-//! doesn't override thread counts; it only picks the heap, which the JVM can't guess for a server.
+//! It also tunes the garbage collector to the machine (`tuned_jvm_flags`): a game server allocates
+//! constantly, and the JVM's defaults trade pause times for throughput, which players feel as stutter.
 
 use crate::state::{Game, Shared};
 
@@ -80,9 +80,133 @@ pub fn ram_hint(total_mb: u64, committed_mb: u64) -> String {
     format!("This computer has {:.0} GB of RAM; about {:.0} GB can go to servers.", total_mb as f64 / 1024.0, spare as f64 / 1024.0)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Garbage collector tuning
+// ---------------------------------------------------------------------------------------------
+
+/// Which collector Hyve picks for a server, and why (shown under the setting).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Collector {
+    /// G1 with short, frequent young collections and an early, gentle old-generation cycle: the
+    /// well-known server tuning that turns long pauses into short ones. Best when CPU time is scarce.
+    G1,
+    /// Generational ZGC: pauses below a millisecond, paid for with background GC threads. Only on
+    /// machines with cores to spare (Java 21+).
+    Zgc,
+}
+
+impl Collector {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Collector::G1 => "G1, tuned for short pauses (suits fewer cores)",
+            Collector::Zgc => "generational ZGC (sub-millisecond pauses, uses spare cores)",
+        }
+    }
+}
+
+/// The collector for a server: ZGC needs Java 21+, 8+ cores and a heap of 6 GB or more to beat a tuned
+/// G1; Hytale stays on G1 so its shipped AOT cache (made with the default collector) keeps working.
+pub fn collector(game: Game, cores: usize, heap_mb: u32, java_major: u32) -> Collector {
+    if game == Game::Minecraft && java_major >= 21 && cores >= 8 && heap_mb >= 6144 { Collector::Zgc } else { Collector::G1 }
+}
+
+/// The name a JVM option sets (`-XX:+UseG1GC` → `UseG1GC`, `-XX:G1NewSizePercent=30` → `G1NewSizePercent`),
+/// so the user's own options replace Hyve's instead of fighting them.
+fn option_key(arg: &str) -> &str {
+    let a = arg.strip_prefix("-XX:").map(|a| a.trim_start_matches(['+', '-'])).unwrap_or(arg);
+    a.split('=').next().unwrap_or(a)
+}
+
+/// JVM options for a server on this machine. `user` are the server's own extra JVM arguments: any
+/// option there wins, and naming a collector (`-XX:+UseXxxGC`) turns Hyve's collector tuning off.
+/// The heap itself (`-Xms` = `-Xmx`, so it never resizes mid-game) is set by the launch code.
+pub fn tuned_jvm_flags(game: Game, cores: usize, heap_mb: u32, java_major: u32, user: &[String]) -> Vec<String> {
+    let user_keys: Vec<&str> = user.iter().map(|a| option_key(a)).collect();
+    let own_gc = user_keys.iter().any(|k| k.starts_with("Use") && k.ends_with("GC"));
+    let mut f: Vec<String> = Vec::new();
+    if !own_gc {
+        match collector(game, cores, heap_mb, java_major) {
+            Collector::Zgc => {
+                f.push("-XX:+UseZGC".into());
+                if java_major < 23 {
+                    f.push("-XX:+ZGenerational".into()); // the default from Java 23 on
+                }
+            }
+            Collector::G1 => {
+                let big = heap_mb >= 12 * 1024;
+                f.extend(
+                    [
+                        "-XX:+UseG1GC",
+                        "-XX:+ParallelRefProcEnabled",
+                        "-XX:MaxGCPauseMillis=200",
+                        "-XX:+UnlockExperimentalVMOptions",
+                        if big { "-XX:G1NewSizePercent=40" } else { "-XX:G1NewSizePercent=30" },
+                        if big { "-XX:G1MaxNewSizePercent=50" } else { "-XX:G1MaxNewSizePercent=40" },
+                        if big { "-XX:G1HeapRegionSize=16M" } else { "-XX:G1HeapRegionSize=8M" },
+                        if big { "-XX:G1ReservePercent=15" } else { "-XX:G1ReservePercent=20" },
+                        "-XX:G1HeapWastePercent=5",
+                        "-XX:G1MixedGCCountTarget=4",
+                        if big { "-XX:InitiatingHeapOccupancyPercent=20" } else { "-XX:InitiatingHeapOccupancyPercent=15" },
+                        "-XX:G1MixedGCLiveThresholdPercent=90",
+                        "-XX:G1RSetUpdatingPauseTimePercent=5",
+                        "-XX:SurvivorRatio=32",
+                        "-XX:MaxTenuringThreshold=1",
+                    ]
+                    .map(String::from),
+                );
+                // the JVM already sizes GC threads from the cores; on 1-2 cores keep the background
+                // marking to one thread so it never takes the game's only other core
+                if cores <= 2 {
+                    f.push("-XX:ConcGCThreads=1".into());
+                }
+            }
+        }
+        // the whole heap is committed and touched at start, so the game never waits for the OS to hand over
+        // memory mid-session (`-Xms` equals `-Xmx` with tuning on)
+        f.push("-XX:+AlwaysPreTouch".into());
+    }
+    // mods / plugins calling System.gc() would cause full pauses; the per-JVM stats file in /tmp causes
+    // stalls on busy disks (it's only for jstat-style tools)
+    f.push("-XX:+DisableExplicitGC".into());
+    f.push("-XX:+PerfDisableSharedMem".into());
+    f.retain(|a| !user_keys.contains(&option_key(a)));
+    f
+}
+
+/// The CPU cores this machine has (logical).
+pub fn cores() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_the_collector_for_the_machine() {
+        // weak CPU: tuned G1, one background GC thread on 2 cores
+        let weak = tuned_jvm_flags(Game::Minecraft, 2, 4096, 21, &[]);
+        assert!(weak.contains(&"-XX:+UseG1GC".to_string()) && weak.contains(&"-XX:ConcGCThreads=1".to_string()));
+        assert!(weak.contains(&"-XX:G1HeapRegionSize=8M".to_string()));
+        // strong CPU, big heap, modern Java: ZGC (generational flag only before Java 23)
+        assert_eq!(collector(Game::Minecraft, 16, 8192, 21), Collector::Zgc);
+        assert!(tuned_jvm_flags(Game::Minecraft, 16, 8192, 21, &[]).contains(&"-XX:+ZGenerational".to_string()));
+        assert!(!tuned_jvm_flags(Game::Minecraft, 16, 8192, 25, &[]).contains(&"-XX:+ZGenerational".to_string()));
+        // old Java or Hytale (AOT cache): G1
+        assert_eq!(collector(Game::Minecraft, 16, 8192, 17), Collector::G1);
+        assert_eq!(collector(Game::Hytale, 32, 16384, 25), Collector::G1);
+        assert!(tuned_jvm_flags(Game::Hytale, 4, 16384, 25, &[]).contains(&"-XX:G1HeapRegionSize=16M".to_string()));
+    }
+
+    #[test]
+    fn the_users_own_options_win() {
+        let user = vec!["-XX:+UseShenandoahGC".to_string(), "-XX:-DisableExplicitGC".to_string()];
+        let f = tuned_jvm_flags(Game::Minecraft, 4, 4096, 21, &user);
+        assert!(!f.iter().any(|a| a.contains("G1") || a.contains("ZGC") || a.contains("AlwaysPreTouch") || a.contains("DisableExplicitGC")), "{f:?}");
+        assert!(f.contains(&"-XX:+PerfDisableSharedMem".to_string()));
+        let f = tuned_jvm_flags(Game::Minecraft, 4, 4096, 21, &["-XX:MaxGCPauseMillis=50".to_string()]);
+        assert!(f.contains(&"-XX:+UseG1GC".to_string()) && !f.iter().any(|a| a.starts_with("-XX:MaxGCPauseMillis")));
+    }
 
     #[test]
     fn heap_follows_the_machine() {

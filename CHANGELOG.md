@@ -5,6 +5,41 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-08
+### Added
+- **Java tuned to your machine** (server Settings → *Tune Java to this computer*, on by default): Hyve picks the
+  garbage collector and its settings from the CPU cores and RAM. Modest CPUs get G1 tuned for short, frequent
+  pauses (the long collections that cause micro-stutters are split up; on 1–2 cores the background GC keeps to one
+  thread); Minecraft on Java 21+ with 8+ cores and a 6 GB+ heap gets generational ZGC (sub-millisecond pauses).
+  When the RAM allows, the heap is fixed at Max RAM and pre-allocated, so it never resizes mid-game. `System.gc()`
+  calls from mods and the JVM's stats file (disk stalls) are switched off. Any option in *Extra JVM arguments* wins,
+  and naming your own collector turns Hyve's collector tuning off.
+### Changed
+- **New look, in AutoNode's design language:** a full-height blurred sidebar with a gradient brand, segmented tabs,
+  softer cards and wells, gradient primary buttons, pill status badges, round switches, focus rings on inputs,
+  centred toasts and a calmer sign-in page; one spacing scale and control height across every page.
+- **Much less memory and work when idle:** with no panel open and no server running, Hyve no longer samples the
+  machine or redraws anything. Fewer runtime threads (at most 4 workers, idle helpers exit after 5 s). On Linux,
+  glibc keeps at most two memory arenas and freed memory is handed back to the system every minute (most of the
+  "0.5 GB with everything off" was memory glibc kept after uploads and backups). Mod uploads are written to disk as
+  they arrive instead of being held in memory whole (up to 1 GB before), backup-import pieces are capped at 20 MB, and
+  console lines are kept to 4 KB each.
+- **macOS is no longer supported:** no macOS build, no `hyve-macos-arm64` release file, and the macOS code
+  (app bundle, menu, Info.plist) is gone. Releases are `Hyve-setup.exe` and `hyve-linux-x64`.
+### Security
+- Stricter page policy (only this site may load scripts, styles, images and connections), cross-origin isolation
+  headers, HSTS when served over HTTPS through a proxy, and API / WebSocket / form requests from another site are
+  refused using the browser's `Sec-Fetch-Site` too (links from other sites still open the panel).
+- On Linux, Hyve's settings, sign-in sessions and saved Hytale account are written readable by their owner only.
+### Fixed
+- **Restart after a stuck stop:** when a server had to be killed, Restart could fail with "already running".
+- A task that crashed stayed "running" for ever and blocked every action on its server; and with many tasks in the
+  list, a still-running one could be dropped from it, letting a second task start on the same server.
+- A backup that failed half way left a broken zip in the list (backups are now written under a temporary name), two
+  backups in the same second overwrote each other, and an upload that wasn't a zip stayed in `data/tmp`.
+- A restore that fails half way now says which safety backup brings the previous state back.
+- The machine CPU chart started at 100 % (the first reading had nothing to compare with).
+
 ## [0.12.2] - 2026-12-08
 ### Fixed
 - **"Choose a file" did nothing** (backup import, and "choose files" on the Mods tab): Dioxus's page script cancels

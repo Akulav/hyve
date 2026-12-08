@@ -21,6 +21,8 @@ pub const DEFAULT_MC_PORT: u16 = 25565;
 pub const DEFAULT_WEB_PORT: u16 = 7520;
 /// Lines of console output kept in memory per instance.
 pub const LOG_CAP: usize = 2000;
+/// Longest console line kept (bytes).
+pub const LOG_LINE_MAX: usize = 4096;
 /// Telemetry samples kept per instance (one every 2 s: 3 minutes).
 pub const HISTORY_CAP: usize = 90;
 
@@ -74,7 +76,7 @@ impl Paths {
 
     /// The per-user location: `%LOCALAPPDATA%\Hyve\data`, `~/.local/share/Hyve/data`,
     /// `~/Library/Application Support/Hyve/data`. Used only when the program's own folder can't hold
-    /// the data (an app straight in an Applications folder, a read-only folder, a build from source).
+    /// the data (a read-only folder, a build from source).
     pub fn user_root() -> PathBuf {
         dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_NAME).join("data")
     }
@@ -94,20 +96,7 @@ impl Paths {
         if crate::updater::self_built(exe) {
             return (fallback, None);
         }
-        // macOS: the install folder is the one holding `Hyve.app` (`<folder>/Hyve.app` + `<folder>/data`);
-        // an app dropped straight into an Applications folder keeps its data in the per-user folder.
-        let bundle = crate::updater::app_bundle(exe).filter(|_| cfg!(target_os = "macos"));
-        let dir = match &bundle {
-            Some(app) => match app.parent() {
-                Some(p) if p.file_name().is_some_and(|n| n == "Applications") => return (fallback, None),
-                Some(p) => p.to_path_buf(),
-                None => return (fallback, None),
-            },
-            None => match exe.parent() {
-                Some(d) => d.to_path_buf(),
-                None => return (fallback, None),
-            },
-        };
+        let Some(dir) = exe.parent().map(Path::to_path_buf) else { return (fallback, None) };
         let here = dir.join("data");
         if here.is_dir() || here == fallback {
             return (here, None);
@@ -331,6 +320,8 @@ pub struct InstanceConfig {
     pub disable_sentry: bool,
     /// Restart automatically when the server crashes (not after a normal stop).
     pub auto_restart: bool,
+    /// Tune the garbage collector and heap to this computer (`sizing::tuned_jvm_flags`).
+    pub auto_tune: bool,
     pub jvm_args: String,
     pub server_args: String,
     /// Players made operator through the orchestrator.
@@ -358,6 +349,7 @@ impl Default for InstanceConfig {
             use_aot: true,
             disable_sentry: false,
             auto_restart: false,
+            auto_tune: true,
             jvm_args: String::new(),
             server_args: String::new(),
             operators: Vec::new(),
@@ -459,7 +451,17 @@ pub struct Runtime {
 impl Runtime {
     pub fn push_log(&mut self, kind: LogKind, text: impl Into<String>) {
         self.log_seq += 1;
-        self.log.push_back(LogLine { seq: self.log_seq, kind, text: text.into() });
+        let mut text = text.into();
+        // a server can print enormous lines (stack dumps, JSON): keep the start of each
+        if text.len() > LOG_LINE_MAX {
+            let mut cut = LOG_LINE_MAX;
+            while !text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            text.truncate(cut);
+            text.push_str(" …");
+        }
+        self.log.push_back(LogLine { seq: self.log_seq, kind, text });
         while self.log.len() > LOG_CAP {
             self.log.pop_front();
         }
@@ -542,7 +544,7 @@ pub struct AppState {
     pub public_ip: RwLock<Option<String>>,
     /// Minecraft versions and loader versions (fetched when the UI needs them)
     pub mc_catalog: RwLock<crate::minecraft::Catalog>,
-    /// Linux / macOS: this program runs from outside its install location (offer to install / update)
+    /// Linux: this program runs from outside its install location (offer to install / update)
     pub install_offer: RwLock<Option<crate::selfinstall::Offer>>,
     changes: watch::Sender<u64>,
     pub quitting: AtomicBool,
@@ -593,6 +595,11 @@ impl AppState {
     /// Tells every open UI that something changed.
     pub fn notify(&self) {
         self.changes.send_modify(|v| *v = v.wrapping_add(1));
+    }
+
+    /// Open panels (each LiveView page subscribes to changes).
+    pub fn watchers(&self) -> usize {
+        self.changes.receiver_count()
     }
 
     pub fn subscribe(&self) -> watch::Receiver<u64> {
@@ -671,7 +678,12 @@ impl AppState {
                 login: None,
             },
         );
-        tasks.truncate(40);
+        // keep the 40 newest, but never forget a task that is still running (it guards its instance)
+        let mut kept = 0;
+        tasks.retain(|t| {
+            kept += 1;
+            kept <= 40 || t.status == TaskStatus::Running
+        });
         drop(tasks);
         self.notify();
         id
@@ -742,7 +754,11 @@ where
     let id = state.task_start(title, instance);
     let (st, tid) = (state.clone(), id.clone());
     state.rt.spawn(async move {
-        let result = job(st.clone(), tid.clone()).await;
+        // run on its own so a panic ends the task as failed instead of leaving it "running" for ever
+        let result = match tokio::spawn(job(st.clone(), tid.clone())).await {
+            Ok(r) => r,
+            Err(e) => Err(anyhow::anyhow!("the task stopped unexpectedly ({e})")),
+        };
         st.task_finish(&tid, &result);
     });
     id
@@ -789,9 +805,21 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
+    write_private(&tmp, &serde_json::to_vec_pretty(value)?)?;
     std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))?;
     Ok(())
+}
+
+/// Writes a file only its owner can read on Linux (settings, sign-in sessions and account tokens live in
+/// these files). Windows: the per-user data folder's permissions already apply.
+pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(path)?;
+    f.write_all(bytes)
 }
 
 pub fn human_bytes(bytes: u64) -> String {

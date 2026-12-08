@@ -1,6 +1,6 @@
 //! Hyve - run and manage Hytale and Minecraft servers from one place. Made by Akulav.
 //!
-//! One program, two faces: with a display it opens a desktop window (native on Windows / macOS, a browser
+//! One program, two faces: with a display it opens a desktop window (native on Windows, a browser
 //! app window on Linux); without one (a Linux server over SSH, `--headless`) it serves the same UI on a
 //! local web server and prints where to open it.
 
@@ -49,9 +49,9 @@ Usage: hyve [options]
   --data-dir <path>   where instances, versions and backups live
   --print-url         print the web UI addresses (and the setup code while no password is set) and quit
   --reset-password    forget the web panel password and sign every browser out (stop Hyve first)
-  --install           Linux / macOS: install this program for your user, then quit
+  --install           Linux: install this program for your user, then quit
   --install-dir <path>  with --install: the install folder (the program and all its data go there)
-  --uninstall         Linux / macOS: remove the installed program (add --delete-data to remove the data too)
+  --uninstall         Linux: remove the installed program (add --delete-data to remove the data too)
   --version           print the version and quit
   --help              this text
 ";
@@ -129,9 +129,6 @@ fn apply_env(a: &mut Args, mode: Mode, env: impl Fn(&str) -> Option<String>) -> 
 fn has_display() -> bool {
     if cfg!(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")) {
         ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()))
-    } else if cfg!(target_os = "macos") {
-        // an SSH session cannot open windows on the Mac's screen
-        std::env::var_os("SSH_CONNECTION").is_none() && std::env::var_os("SSH_TTY").is_none()
     } else {
         true
     }
@@ -285,7 +282,17 @@ Start Hyve and choose a new password with the setup code {code}"
     if let Some(note) = data_note {
         logln(&format!("data folder: {note}"));
     }
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("hyve").build().expect("tokio runtime");
+    tune_allocator();
+    // Hyve mostly waits (servers, sockets, timers): a few workers are plenty, and every idle thread costs memory
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 4);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(workers)
+        .max_blocking_threads(32)
+        .thread_keep_alive(std::time::Duration::from_secs(5))
+        .thread_name("hyve")
+        .build()
+        .expect("tokio runtime");
     let state = match AppState::load(paths, mode, runtime.handle().clone()) {
         Ok(s) => s,
         Err(e) => {
@@ -340,7 +347,7 @@ Start Hyve and choose a new password with the setup code {code}"
     }
 
     if mode == Mode::Desktop {
-        // Linux / macOS copies run from Downloads offer to install themselves (dashboard banner)
+        // Linux copies run from Downloads offer to install themselves (dashboard banner)
         let st = state.clone();
         runtime.spawn_blocking(move || {
             *st.install_offer.write() = selfinstall::check();
@@ -391,6 +398,28 @@ async fn terminate() {
 #[cfg(not(unix))]
 async fn terminate() {
     std::future::pending::<()>().await
+}
+
+/// glibc gives every thread that allocates its own 64 MB arena and keeps freed memory: two arenas are plenty
+/// for Hyve, and [`trim_memory`] hands what is free back to the system.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn tune_allocator() {
+    // SAFETY: plain libc calls before any other thread exists
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn tune_allocator() {}
+
+/// Returns freed heap memory to the system (glibc keeps it otherwise). Called by the telemetry thread.
+pub fn trim_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim is thread-safe
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 #[cfg(test)]

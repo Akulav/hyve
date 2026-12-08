@@ -70,7 +70,8 @@ pub async fn create(state: &Shared, id: &str, label: &str) -> Result<String> {
     let inst = state.instance(id).ok_or_else(|| anyhow!("instance not found"))?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let label = safe_label(label);
-    let file = if label.is_empty() { format!("{stamp}.zip") } else { format!("{stamp}_{label}.zip") };
+    let base_name = if label.is_empty() { stamp.to_string() } else { format!("{stamp}_{label}") };
+    let file = free_name(&state.paths.backup_dir(id), &base_name);
     let zip = state.paths.backup_dir(id).join(&file);
     if state.status(id).is_active() {
         // ask the server to flush chunks first (harmless if the command doesn't exist)
@@ -80,9 +81,18 @@ pub async fn create(state: &Shared, id: &str, label: &str) -> Result<String> {
     let base = state.paths.server_dir(id);
     let z2 = zip.clone();
     let items = data_items(state, id);
+    // written under a temporary name: a backup that fails half way never shows up in the list
     let count = tokio::task::spawn_blocking(move || {
         let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-        crate::archive::zip_paths(&base, &refs, &z2)
+        let part = z2.with_extension("zip.part");
+        let r = crate::archive::zip_paths(&base, &refs, &part).and_then(|n| {
+            std::fs::rename(&part, &z2)?;
+            Ok(n)
+        });
+        if r.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        r
     })
     .await??;
     state.notify();
@@ -113,9 +123,21 @@ pub async fn restore(state: &Shared, id: &str, file: &str) -> Result<String> {
         std::fs::create_dir_all(base.join("mods"))?;
         Ok(())
     })
-    .await??;
+    .await?
+    .with_context(|| format!("the restore failed half way - restore {safety} to get the previous state back"))?;
     state.notify();
     Ok(format!("Restored {file} (the previous state is saved as {safety})"))
+}
+
+/// `<base>.zip` in `dir`, or `<base>-2.zip`, `-3`… when that name is taken (two backups in one second).
+fn free_name(dir: &Path, base: &str) -> String {
+    let mut name = format!("{base}.zip");
+    let mut n = 2;
+    while dir.join(&name).exists() {
+        name = format!("{base}-{n}.zip");
+        n += 1;
+    }
+    name
 }
 
 /// The files and folders at the top of a zip (`world`, `mods`, `server.properties`…).
@@ -223,15 +245,16 @@ pub async fn import(state: &Shared, id: &str, upload: PathBuf, original_name: &s
     let work = state.paths.tmp.join(format!("import-{}", crate::state::new_id()));
     let stem = crate::instance::base_name(original_name).trim_end_matches(".zip").trim_end_matches(".ZIP").to_string();
     let label = safe_label(&format!("imported {stem}"));
-    let file = format!("{}_{label}.zip", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let file = free_name(&state.paths.backup_dir(id), &format!("{}_{label}", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     let zip = state.paths.backup_dir(id).join(&file);
     let game = inst.game;
     let (w, z) = (work.clone(), zip.clone());
     let result = tokio::task::spawn_blocking(move || -> Result<usize> {
         let unpacked = w.join("unpacked");
         std::fs::create_dir_all(&unpacked)?;
-        crate::archive::extract_zip(&upload, &unpacked, |_| {}).context("that file is not a zip archive")?;
+        let extracted = crate::archive::extract_zip(&upload, &unpacked, |_| {});
         let _ = std::fs::remove_file(&upload);
+        extracted.context("that file is not a zip archive")?;
         let what = match game {
             Game::Hytale => "a Hytale server backup (no universe/ or mods/ folder in it)",
             Game::Minecraft => "a Minecraft server backup (no world with a level.dat, mods/ or server.properties in it)",

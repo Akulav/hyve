@@ -3,13 +3,13 @@
 # ---------------------------------------------------------------------------
 # One workflow, two phases:
 #
-#   * checks  - every push and pull request, on Windows, Linux and macOS:
-#               versions agree (Cargo.toml, setup script, Info.plist), clippy
+#   * checks  - every push and pull request, on Windows and Linux:
+#               versions agree (Cargo.toml, setup script, CHANGELOG), clippy
 #               without warnings (desktop and headless builds), tests, and the
 #               Inno Setup script compiles.
 #
 #   * release - when a push to `main` carries a version (Cargo.toml) that has
-#               no release yet: build the three programs, compute SHA256SUMS,
+#               no release yet: build the two programs, compute SHA256SUMS,
 #               create the tag v<version> and publish the GitHub release. The
 #               notes are the version's section of CHANGELOG.md.
 #
@@ -18,9 +18,7 @@
 #   Hyve-setup.exe             Windows x64 setup: install and update
 #   hyve-linux-x64             Linux x64: desktop (browser app window) and headless in one;
 #                              installs itself for the user on first start / --install
-#   hyve-macos-arm64           macOS Apple Silicon: builds <folder>/Hyve.app on first start
-#                              (default ~/Applications/Hyve)
-#   SHA256SUMS.txt             checksums of the three
+#   SHA256SUMS.txt             checksums of the two
 # ---------------------------------------------------------------------------
 
 name: Build
@@ -38,14 +36,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # --- Checks (every push + PR, all 3 systems) ------------------------------
+  # --- Checks (every push + PR, both systems) ------------------------------
   checks:
     name: Checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-22.04, windows-latest]
     steps:
       - uses: actions/checkout@v5
 
@@ -63,10 +61,8 @@ jobs:
           echo "Cargo.toml: $v"
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Cargo.toml version is not x.y.z"; exit 1; }
           iss=$(grep -m1 '#define AppVersion "' installer/hyve.iss | cut -d'"' -f2)
-          plist=$(grep -A0 -m1 'CFBundleShortVersionString' installer/Info.plist | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-          echo "setup: $iss, Info.plist: $plist"
+          echo "setup: $iss"
           [ "$iss" = "$v" ] || { echo "::error::installer/hyve.iss says $iss (run scripts/bump-version.ps1)"; exit 1; }
-          [ "$plist" = "$v" ] || { echo "::error::installer/Info.plist says $plist (run scripts/bump-version.ps1)"; exit 1; }
           grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $v"; exit 1; }
 
       - name: Clippy (desktop, no warnings)
@@ -159,36 +155,10 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  build-mac:
-    name: Build macOS arm64
-    needs: [checks, prepare]
-    if: needs.prepare.outputs.release == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build --release --locked --target aarch64-apple-darwin
-      - name: Package (the program; it builds Hyve.app itself on first start)
-        run: |
-          set -e
-          mkdir -p dist
-          cp target/aarch64-apple-darwin/release/hyve dist/hyve-macos-arm64
-          codesign --force --sign - dist/hyve-macos-arm64
-          chmod +x dist/hyve-macos-arm64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: dist/*
-          if-no-files-found: error
-
   # --- Publish the release (once) -------------------------------------------
   release:
     name: Release v${{ needs.prepare.outputs.version }}
-    needs: [prepare, build-windows, build-linux, build-mac]
+    needs: [prepare, build-windows, build-linux]
     if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -200,7 +170,7 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum Hyve-setup.exe hyve-linux-x64 hyve-macos-arm64 > SHA256SUMS.txt
+          sha256sum Hyve-setup.exe hyve-linux-x64 > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Release notes (this version's CHANGELOG section)
         env:
@@ -224,6 +194,5 @@ jobs:
           files: |
             dist/Hyve-setup.exe
             dist/hyve-linux-x64
-            dist/hyve-macos-arm64
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: true

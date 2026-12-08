@@ -21,7 +21,7 @@ flowchart LR
     PROC --> JAVA[(java: Hytale / Minecraft)]
 ```
 
-- **With a display** it opens a desktop window: native (tao + wry: WebView2 / WKWebView) on Windows and macOS
+- **With a display** it opens a desktop window: native (tao + wry: WebView2) on Windows
   (`desktop.rs`), or a Chromium-family browser in `--app` mode on Linux (`browser.rs`), so the one Linux binary still
   runs on servers without GTK / WebKit. Closing the window stops the servers and quits.
 - **Without one** (`--headless`, a server over SSH) it serves the same UI as a web panel and prints its address.
@@ -74,7 +74,7 @@ password and every session.
 | `net.rs` | The addresses players connect to: the LAN address, and the public IP (api.ipify.org, every 30 min) |
 | `download.rs` | HTTP downloads with progress |
 | `updater.rs` | Hyve's own updates from GitHub releases (15 s after start, every 6 h, or on demand), SHA-256 verified |
-| `selfinstall.rs` | Linux / macOS: the one program file installs itself into the folder the user picks |
+| `selfinstall.rs` | Linux: the one program file installs itself into the folder the user picks |
 | `ui/` | Dashboard, new instance, instance page (console, worlds, players, mods, backups, settings), versions, settings and about |
 
 ## Data
@@ -85,6 +85,6 @@ logs. Updates replace only the program.
 
 ## Releases
 
-Exactly three programs per release, one per system, each both the first install and every update:
-`Hyve-setup.exe` (Inno Setup, `installer/hyve.iss`; never change its AppId), `hyve-linux-x64`, `hyve-macos-arm64`,
-plus `SHA256SUMS.txt`. `scripts\bump-version.ps1` sets the version everywhere and rolls the changelog.
+Exactly two programs per release, one per system, each both the first install and every update:
+`Hyve-setup.exe` (Inno Setup, `installer/hyve.iss`; never change its AppId) and `hyve-linux-x64`, plus
+`SHA256SUMS.txt`. (The last macOS build was 0.12.2.) `scripts\bump-version.ps1` sets the version everywhere and rolls the changelog.

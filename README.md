@@ -14,7 +14,6 @@ A desktop app on your PC, a web panel on your headless server. No telemetry. No 
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)
-![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=flat-square&logo=apple&logoColor=white)
 ![Rust](https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white)
 ![License](https://img.shields.io/badge/license-source--available-5c6270?style=flat-square)
 
@@ -34,7 +33,6 @@ One file per system. The same file installs Hyve the first time and updates it l
 | :-- | :-- | :-- |
 | 🪟 **Windows 10 / 11** (x64) | [`Hyve-setup.exe`](https://github.com/Akulav/hyve/releases/latest/download/Hyve-setup.exe) | Asks where to install. No admin rights needed. |
 | 🐧 **Linux** (x64) | [`hyve-linux-x64`](https://github.com/Akulav/hyve/releases/latest/download/hyve-linux-x64) | Desktop and headless in one; no system libraries needed |
-| 🍎 **macOS** (Apple Silicon) | [`hyve-macos-arm64`](https://github.com/Akulav/hyve/releases/latest/download/hyve-macos-arm64) | macOS 11+ |
 
 Every release also ships `SHA256SUMS.txt` so you can verify your download.
 
@@ -49,6 +47,8 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
   **Fabric, Quilt, Forge, NeoForge**.
 - Any number of isolated instances: own folder, version, port, RAM, worlds with seeds, mods, operators.
 - Live console with commands, sign-in helper and a `server.properties` editor.
+- **Java tuned to your machine**: the garbage collector and heap are set from the cores and RAM (tuned G1 on
+  modest CPUs, generational ZGC on strong ones), so busy servers don't stutter. Your own JVM options always win.
 
 </td>
 <td width="50%" valign="top">
@@ -122,14 +122,6 @@ Good to know: don't give the site a memory cap smaller than the servers' "Max RA
 site's service), and update Hyve through AutoNode's deploys (a copy built from source never updates itself).
 AutoNode stops a website within 15 seconds, so stop big Minecraft worlds from Hyve before redeploying.
 
-### macOS (Apple Silicon)
-```bash
-chmod +x hyve-macos-arm64
-xattr -d com.apple.quarantine hyve-macos-arm64
-./hyve-macos-arm64
-```
-It asks for an install folder (default `~/Applications/Hyve`) and creates `Hyve.app` there.
-
 ### Your first server
 1. **Hytale:** *Server versions → Latest release* (sign in once with the account that owns Hytale), then
    **New instance → Create → Start**. *Settings → Hytale account → Sign in* once and every server starts signed in.
@@ -140,10 +132,10 @@ It asks for an install folder (default `~/Applications/Hyve`) and creates `Hyve.
 
 **In the install folder you chose**, in `data/` next to the program. Install on `D:\Servers\Hyve` and every server,
 world, version, backup and Java runtime goes to `D:\Servers\Hyve\data`. The folder is remembered (Windows: by the
-setup; Linux/macOS: in `~/.config/Hyve/install-dir` or `~/Library/Application Support/Hyve/install-dir`), so updates
+setup; Linux: in `~/.config/Hyve/install-dir`), so updates
 keep everything in place. A copy you first ran without installing brings its `data/` along when you install it.
 
-> Upgrading from a very old copy? Versions before 0.4 (named *HyOrchestrator*) and macOS versions before 0.6.1 no
+> Upgrading from a very old copy? Versions before 0.4 (named *HyOrchestrator*) no
 > longer update straight to this one: install 0.6.2 first, or install fresh and copy the old `data` folder into the
 > new install folder.
 
@@ -155,7 +147,7 @@ keep everything in place. A copy you first ran without installing brings its `da
 | `data/backups/` | world + mods backups |
 | `data/java*/` | Java runtimes Hyve installed |
 | `data/logs/`, `data/tmp/`, `data/updates/` | logs, temporary files, a downloaded update |
-| `data/hytale-account.json` | saved Hytale sign-in (owner-only on Linux/macOS) |
+| `data/hytale-account.json` | saved Hytale sign-in (owner-only on Linux) |
 
 `--data-dir <path>` puts the data anywhere else (e.g. for a systemd service).
 
@@ -169,8 +161,8 @@ keep everything in place. A copy you first ran without installing brings its `da
 | `--data-dir <path>` | Where instances, versions and backups live |
 | `--print-url` | Print the addresses (and the setup code while no password is set) and quit |
 | `--reset-password` | Forget the panel password and sign every browser out (stop Hyve first; it prints a new setup code) |
-| `--install [--install-dir <path>]` | Linux / macOS: install into a folder (default as above) |
-| `--uninstall [--delete-data]` | Linux / macOS: remove the program (and the data) |
+| `--install [--install-dir <path>]` | Linux: install into a folder (default as above) |
+| `--uninstall [--delete-data]` | Linux: remove the program (and the data) |
 | `--version`, `--help` | |
 
 `HYVE_PORT`, `HYVE_HOST` and `HYVE_DATA_DIR` do the same as the flags; in headless mode the plain `PORT`, `HOST`
@@ -193,9 +185,9 @@ TimeoutStopSec=90
 | Problem | What to do |
 | :-- | :-- |
 | "Java 25 or newer is required" | Dashboard or Settings → **Install Java 25 (Temurin)**, or set the path to your own Java 25. |
+| Lag spikes / stutter | Keep **Tune Java to this computer** on (server Settings) and give the server enough **Max RAM**; with spare RAM the heap is fixed and pre-allocated, which removes resizing pauses. |
 | Players can't connect | Forward / allow **UDP** (Hytale) or **TCP** (Minecraft) on the instance's port. Check the **Log in** banner: an unauthenticated Hytale server rejects players. |
 | The sign-in code expired | Start the download again (or **Sign in again** for a server): a new code appears. |
-| Downloader on a Mac | Hypixel ships it for Windows and Linux only: use **Import from your Hytale launcher**. |
 | Linux: the UI opens as a browser tab | Install Chrome, Chromium, Edge or Brave for a separate app window, or use **Quit Hyve** in the sidebar. |
 | Forgot the web link | `hyve --print-url`, or Settings → Web UI in the desktop window. |
 
@@ -222,11 +214,10 @@ its stdin, players and sign-in prompts are read from its output.
 Releases are fully automated by [`.github/workflows/build.yml`](.github/workflows/build.yml):
 
 1. Note changes under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md), then `scripts\bump-version.ps1`
-   (`patch`, `minor`, `major` or `1.2.3`; it updates `Cargo.toml`, `Cargo.lock`, the setup script and `Info.plist`).
+   (`patch`, `minor`, `major` or `1.2.3`; it updates `Cargo.toml`, `Cargo.lock`, and the setup script).
 2. Push to `main`.
-3. If no release with that version exists, CI checks, tests and builds all three systems, tags the commit `vX.Y.Z` and
-   publishes a GitHub release with exactly three programs, `Hyve-setup.exe`, `hyve-linux-x64` and `hyve-macos-arm64`,
-   plus `SHA256SUMS.txt`.
+3. If no release with that version exists, CI checks, tests and builds both systems, tags the commit `vX.Y.Z` and
+   publishes a GitHub release with exactly two programs, `Hyve-setup.exe` and `hyve-linux-x64`, plus `SHA256SUMS.txt`.
 4. Installed copies find the release on GitHub by themselves (15 seconds after start and every 6 hours, or with
    *About → Check for updates*).
 
@@ -236,7 +227,7 @@ Releases are fully automated by [`.github/workflows/build.yml`](.github/workflow
 checks it against `SHA256SUMS.txt`, stops your servers cleanly and then
 
 - **Windows:** runs `Hyve-setup.exe` silently with the current install folder; it replaces the program and starts it.
-- **Linux / macOS:** swaps the program in place (re-signing the app on macOS) and starts it again with the same options.
+- **Linux:** swaps the program in place and starts it again with the same options.
 
 An update replaces the program only; `data/` is never touched.
 

@@ -450,15 +450,9 @@ pub fn delete_world(state: &Shared, id: &str, name: &str) -> Result<()> {
 }
 
 /// The arguments after `java`: memory, the user's JVM options, the launch target, `nogui`, extra arguments.
-pub fn launch_args(inst: &InstanceConfig) -> Vec<String> {
-    let mut a = Vec::new();
-    if inst.min_memory_mb > 0 {
-        a.push(format!("-Xms{}M", inst.min_memory_mb.min(inst.max_memory_mb.max(inst.min_memory_mb))));
-    }
-    if inst.max_memory_mb > 0 {
-        a.push(format!("-Xmx{}M", inst.max_memory_mb));
-    }
-    a.extend(crate::process::split_args(&inst.jvm_args));
+pub fn launch_args(inst: &InstanceConfig, m: crate::process::Machine) -> Vec<String> {
+    // the Java Mojang lists is the oldest one the server may run on: tune for that
+    let mut a = crate::process::jvm_options(inst, m, inst.java_major.max(8));
     a.extend(inst.launch.iter().cloned());
     a.push("nogui".into());
     a.extend(crate::process::split_args(&inst.server_args));

@@ -1,4 +1,4 @@
-//! Desktop mode on Windows and macOS: a native window (tao + wry: WebView2 / WKWebView) showing the same UI
+//! Desktop mode on Windows: a native window (tao + wry: WebView2) showing the same UI
 //! the web server serves. Closing the window stops the servers cleanly and quits. Linux uses `browser.rs`.
 
 use tao::dpi::LogicalSize;
@@ -13,8 +13,6 @@ const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
 enum UserEvent {
     Quit,
-    #[cfg(target_os = "macos")]
-    Menu(muda::MenuId),
 }
 
 fn window_icon() -> Option<Icon> {
@@ -41,33 +39,6 @@ fn open_external(url: &str) {
 pub fn run(state: Shared, url: String) -> ! {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-
-    #[cfg(target_os = "macos")]
-    let quit_item = {
-        use muda::{Menu, MenuItem, PredefinedMenuItem, Submenu, accelerator::Accelerator};
-        let menu = Menu::new();
-        let app = Submenu::new("Hyve", true);
-        let quit = MenuItem::new("Quit Hyve", true, "cmdorctrl+q".parse::<Accelerator>().ok());
-        let _ = app.append_items(&[&PredefinedMenuItem::hide(None), &PredefinedMenuItem::separator(), &quit]);
-        let edit = Submenu::new("Edit", true);
-        let _ = edit.append_items(&[
-            &PredefinedMenuItem::undo(None),
-            &PredefinedMenuItem::redo(None),
-            &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::cut(None),
-            &PredefinedMenuItem::copy(None),
-            &PredefinedMenuItem::paste(None),
-            &PredefinedMenuItem::select_all(None),
-        ]);
-        let _ = menu.append_items(&[&app, &edit]);
-        menu.init_for_nsapp();
-        std::mem::forget(menu);
-        let p = proxy.clone();
-        muda::MenuEvent::set_event_handler(Some(move |e: muda::MenuEvent| {
-            let _ = p.send_event(UserEvent::Menu(e.id));
-        }));
-        quit.id().clone()
-    };
 
     let window = WindowBuilder::new()
         .with_title("Hyve")
@@ -102,7 +73,7 @@ pub fn run(state: Shared, url: String) -> ! {
         std::process::exit(1)
     });
 
-    // quit requests (window closed, Cmd+Q, an update being installed): stop the servers, then end
+    // quit requests (window closed, an update being installed): stop the servers, then end
     {
         let st = state.clone();
         state.rt.spawn(async move {
@@ -117,14 +88,6 @@ pub fn run(state: Shared, url: String) -> ! {
         *control_flow = ControlFlow::Wait;
         let _ = &webview;
         match event {
-            #[cfg(target_os = "macos")]
-            Event::UserEvent(UserEvent::Menu(id)) => {
-                if id == quit_item && !closing {
-                    closing = true;
-                    window.set_title("Hyve - stopping servers…");
-                    state.request_quit();
-                }
-            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 if !closing {
                     closing = true;

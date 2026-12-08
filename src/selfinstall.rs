@@ -1,13 +1,11 @@
-//! Linux and macOS ship one plain program file, which installs itself: there is no installer package.
+//! Linux ships one plain program file, which installs itself: there is no installer package.
 //! The same file is the first install and every update (Windows has `Hyve-setup.exe` for both).
 //!
 //! The user picks the **install folder**; the program *and all its data* (`data/`: servers, versions,
 //! backups, Java, logs) live there:
 //!
-//! - **Linux:** `<folder>/hyve` + `<folder>/data` (default `~/.local/share/Hyve`), a `~/.local/bin/hyve` link,
-//!   a menu entry (`~/.local/share/applications/hyve.desktop`) and an icon in the hicolor theme.
-//! - **macOS:** `<folder>/Hyve.app` (built here: program, Info.plist, icon, ad-hoc signature) + `<folder>/data`
-//!   (default `~/Applications/Hyve`).
+//! `<folder>/hyve` + `<folder>/data` (default `~/.local/share/Hyve`), a `~/.local/bin/hyve` link, a menu
+//! entry (`~/.local/share/applications/hyve.desktop`) and an icon in the hicolor theme.
 //!
 //! The folder is remembered (`<config dir>/Hyve/install-dir`) so a newer download can offer to update it.
 //! Started from anywhere else (e.g. Downloads) in desktop mode, Hyve offers to install itself - or to update
@@ -16,7 +14,7 @@
 //! (updater.rs).
 
 use anyhow::{Result, bail};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use anyhow::{Context, anyhow};
 use std::path::{Path, PathBuf};
 
@@ -24,10 +22,6 @@ use crate::state::{APP_NAME, VERSION};
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const ICON_256: &[u8] = include_bytes!("../assets/icon.png");
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const ICON_1024: &[u8] = include_bytes!("../assets/icon-1024.png");
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const INFO_PLIST: &str = include_str!("../installer/Info.plist");
 
 /// What the dashboard offers: install, or update an older installed copy.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,7 +43,7 @@ fn remembered_folder() -> Option<PathBuf> {
     (!t.is_empty()).then(|| PathBuf::from(t))
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn remember(folder: &Path) {
     if let Some(f) = pointer_file() {
         if let Some(d) = f.parent() {
@@ -59,7 +53,7 @@ fn remember(folder: &Path) {
     }
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn forget() {
     if let Some(f) = pointer_file() {
         let _ = std::fs::remove_file(&f);
@@ -69,11 +63,9 @@ fn forget() {
     }
 }
 
-/// The suggested install folder: Linux `~/.local/share/Hyve`, macOS `~/Applications/Hyve`.
+/// The suggested install folder: `~/.local/share/Hyve`.
 pub fn default_folder() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        Some(dirs::home_dir()?.join("Applications").join(APP_NAME))
-    } else if cfg!(target_os = "linux") {
+    if cfg!(target_os = "linux") {
         Some(dirs::data_local_dir()?.join(APP_NAME))
     } else {
         None
@@ -82,11 +74,7 @@ pub fn default_folder() -> Option<PathBuf> {
 
 /// The program inside an install folder.
 pub fn exe_in(folder: &Path) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        folder.join(format!("{APP_NAME}.app")).join("Contents").join("MacOS").join("hyve")
-    } else {
-        folder.join("hyve")
-    }
+    folder.join("hyve")
 }
 
 /// The install folder: the remembered one, else the default one when a copy is installed there.
@@ -108,9 +96,6 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// Is `exe` an installed copy (it then updates itself in place and never offers to install)?
 pub fn is_installed_copy(exe: &Path) -> bool {
-    if cfg!(target_os = "macos") {
-        return crate::updater::app_bundle(exe).is_some();
-    }
     installed_exe().is_some_and(|i| same_file(exe, &i))
 }
 
@@ -128,7 +113,7 @@ fn version_of(exe: &Path) -> Option<String> {
     parse_version_output(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// At start: is there something to offer? (Linux / macOS, release copies run from outside the install.)
+/// At start: is there something to offer? (Linux release copies run from outside the install.)
 pub fn check() -> Option<Offer> {
     if cfg!(windows) {
         return None;
@@ -248,79 +233,12 @@ fn uninstall_files(delete_data: bool) -> Result<Vec<String>> {
     Ok(done)
 }
 
-// ---------------------------------------------------------------------------------------------
-// macOS
-// ---------------------------------------------------------------------------------------------
-
-/// The app's Info.plist for this version.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn info_plist() -> String {
-    let re = regex::Regex::new(r"(<key>CFBundle(?:Short)?VersionString</key><string>|<key>CFBundleVersion</key><string>)[^<]*").unwrap();
-    re.replace_all(INFO_PLIST, |c: &regex::Captures| format!("{}{VERSION}", &c[1])).into_owned()
-}
-
-/// A minimal .icns: the 1024 px PNG as `ic10` and the 256 px one as `ic08` (macOS reads PNG entries).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn icns() -> Vec<u8> {
-    let entries: [(&[u8; 4], &[u8]); 2] = [(b"ic08", ICON_256), (b"ic10", ICON_1024)];
-    let total = 8 + entries.iter().map(|(_, d)| 8 + d.len()).sum::<usize>();
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(b"icns");
-    out.extend_from_slice(&(total as u32).to_be_bytes());
-    for (kind, data) in entries {
-        out.extend_from_slice(kind);
-        out.extend_from_slice(&((8 + data.len()) as u32).to_be_bytes());
-        out.extend_from_slice(data);
-    }
-    out
-}
-
-#[cfg(target_os = "macos")]
-fn install_files(exe: &Path, folder: &Path) -> Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let app = folder.join(format!("{APP_NAME}.app"));
-    let contents = app.join("Contents");
-    std::fs::create_dir_all(contents.join("MacOS")).with_context(|| format!("cannot create {}", app.display()))?;
-    std::fs::create_dir_all(contents.join("Resources"))?;
-    let target = contents.join("MacOS").join("hyve");
-    let tmp = contents.join("MacOS").join("hyve.new");
-    std::fs::copy(exe, &tmp).with_context(|| format!("cannot copy the program into {}", app.display()))?;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
-    std::fs::rename(&tmp, &target)?;
-    std::fs::write(contents.join("Info.plist"), info_plist())?;
-    std::fs::write(contents.join("Resources").join("icon.icns"), icns())?;
-    // a downloaded file is quarantined: the app made from it must not be
-    let _ = std::process::Command::new("xattr").args(["-dr", "com.apple.quarantine"]).arg(&app).output();
-    let _ = std::process::Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app).output();
-    remember(folder);
-    Ok(target)
-}
-
-#[cfg(target_os = "macos")]
-fn uninstall_files(delete_data: bool) -> Result<Vec<String>> {
-    let mut done = Vec::new();
-    let Some(folder) = install_folder() else { return Ok(done) };
-    let app = folder.join(format!("{APP_NAME}.app"));
-    if app.join("Contents").join("MacOS").join("hyve").is_file() {
-        std::fs::remove_dir_all(&app)?;
-        done.push(app.display().to_string());
-    }
-    forget();
-    let data = folder.join("data");
-    if delete_data && data.exists() {
-        std::fs::remove_dir_all(&data)?;
-        done.push(data.display().to_string());
-    }
-    let _ = std::fs::remove_dir(&folder);
-    Ok(done)
-}
-
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 fn install_files(_exe: &Path, _folder: &Path) -> Result<PathBuf> {
     bail!("on Windows, Hyve-setup.exe installs and updates Hyve")
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 fn uninstall_files(_delete_data: bool) -> Result<Vec<String>> {
     bail!("on Windows, uninstall Hyve in Settings → Apps")
 }
@@ -411,26 +329,19 @@ pub async fn install_task(state: crate::state::Shared, task: String) -> Result<S
 }
 
 /// Starts the installed copy once this one has ended (its web port is free again).
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn relaunch_installed(target: &Path) -> Result<()> {
     use std::os::unix::process::CommandExt;
     let mut cmd = std::process::Command::new("/bin/sh");
-    match crate::updater::app_bundle(target).filter(|_| cfg!(target_os = "macos")) {
-        Some(app) => {
-            cmd.arg("-c").arg("sleep 3; open -n \"$0\"").arg(app);
-        }
-        None => {
-            // same options (a --data-dir stays in use)
-            let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--after-update").collect();
-            cmd.arg("-c").arg("sleep 3; exec \"$0\" \"$@\"").arg(target).args(args);
-        }
-    }
+    // same options (a --data-dir stays in use)
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--after-update").collect();
+    cmd.arg("-c").arg("sleep 3; exec \"$0\" \"$@\"").arg(target).args(args);
     cmd.process_group(0).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     cmd.spawn().map_err(|e| anyhow!("installed, but couldn't start it: {e} - start Hyve from the menu"))?;
     Ok(())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 fn relaunch_installed(_target: &Path) -> Result<()> {
     bail!("on Windows, Hyve-setup.exe installs Hyve")
 }
@@ -449,25 +360,9 @@ mod tests {
     }
 
     #[test]
-    fn builds_the_mac_app_files() {
-        let p = info_plist();
-        assert!(p.contains(&format!("<key>CFBundleShortVersionString</key><string>{VERSION}</string>")), "{p}");
-        assert!(p.contains(&format!("<key>CFBundleVersion</key><string>{VERSION}</string>")), "{p}");
-        let i = icns();
-        assert_eq!(&i[..4], b"icns");
-        assert_eq!(u32::from_be_bytes(i[4..8].try_into().unwrap()) as usize, i.len());
-        assert_eq!(&i[8..12], b"ic08");
-        // PNG data right after the first entry header
-        assert_eq!(&i[16..20], b"\x89PNG");
-    }
-
-    #[test]
     fn installed_copies_are_recognised() {
         let exe = std::env::temp_dir().join("Downloads-test").join("hyve-linux-x64");
         assert!(!is_installed_copy(&exe));
-        if cfg!(target_os = "macos") {
-            assert!(is_installed_copy(Path::new("/Users/u/Applications/Hyve/Hyve.app/Contents/MacOS/hyve")));
-        }
     }
 
     #[test]

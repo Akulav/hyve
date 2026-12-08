@@ -162,7 +162,7 @@ fn downloader_dir(state: &Shared) -> PathBuf {
 
 /// Picks the executable for this system out of the extracted downloader archive.
 pub fn pick_downloader(files: &[PathBuf]) -> Option<PathBuf> {
-    let os = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" };
+    let os = if cfg!(windows) { "windows" } else { "linux" };
     let candidates: Vec<&PathBuf> = files
         .iter()
         .filter(|f| {
@@ -183,9 +183,6 @@ pub fn pick_downloader(files: &[PathBuf]) -> Option<PathBuf> {
 }
 
 async fn ensure_downloader(state: &Shared, task: &str) -> Result<PathBuf> {
-    if cfg!(target_os = "macos") {
-        bail!("Hytale publishes the downloader for Windows and Linux only. On a Mac, import the server files from your Hytale launcher (Versions → Import from launcher) or from a zip.");
-    }
     let dir = downloader_dir(state);
     if let Some(exe) = pick_downloader(&crate::archive::walk_files(&dir)) {
         // Hypixel updates the tool now and then: refresh a copy older than a week (best effort - the
@@ -401,10 +398,6 @@ pub fn launcher_installs() -> Vec<(String, PathBuf)> {
     if cfg!(windows) {
         if let Some(d) = dirs::config_dir() {
             bases.push(d.join("Hytale")); // %APPDATA%\Hytale
-        }
-    } else if cfg!(target_os = "macos") {
-        if let Some(d) = dirs::data_dir() {
-            bases.push(d.join("Hytale")); // ~/Library/Application Support/Hytale
         }
     } else {
         let xdg = std::env::var("XDG_DATA_HOME").map(PathBuf::from).ok().or_else(dirs::data_dir);

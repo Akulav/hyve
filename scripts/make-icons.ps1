@@ -1,6 +1,5 @@
 # Draws the Hyve icon (the same design as assets/logo.svg) with System.Drawing and writes:
 #   assets/icon.png        256 x 256  (window icon, README)
-#   assets/icon-1024.png   1024 x 1024 (macOS .icns is made from it in CI)
 #   assets/icon.ico        16..256    (exe, setup, shortcuts)
 # Run on Windows:  powershell -ExecutionPolicy Bypass -File scripts\make-icons.ps1
 $ErrorActionPreference = "Stop"
@@ -57,7 +56,6 @@ function PngBytes([int]$size) {
 }
 
 [IO.File]::WriteAllBytes((Join-Path $assets "icon.png"), (PngBytes 256))
-[IO.File]::WriteAllBytes((Join-Path $assets "icon-1024.png"), (PngBytes 1024))
 
 # .ico with PNG-compressed entries (Windows Vista and later)
 $sizes = @(16, 24, 32, 48, 64, 128, 256)

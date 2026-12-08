@@ -49,12 +49,6 @@ fn install_roots() -> Vec<PathBuf> {
         if let Some(h) = &home {
             roots.push(h.join("scoop").join("apps"));
         }
-    } else if cfg!(target_os = "macos") {
-        roots.push(PathBuf::from("/Library/Java/JavaVirtualMachines"));
-        if let Some(h) = &home {
-            roots.push(h.join("Library/Java/JavaVirtualMachines"));
-        }
-        roots.push(PathBuf::from("/opt/homebrew/opt"));
     } else {
         roots.push(PathBuf::from("/usr/lib/jvm"));
         roots.push(PathBuf::from("/opt/java"));
@@ -215,8 +209,6 @@ fn temurin_package(assets: &serde_json::Value, ext: &str) -> Option<(String, Str
 fn adoptium_os_arch() -> Result<(&'static str, &'static str, &'static str)> {
     let os = if cfg!(windows) {
         "windows"
-    } else if cfg!(target_os = "macos") {
-        "mac"
     } else if cfg!(target_os = "linux") {
         "linux"
     } else {

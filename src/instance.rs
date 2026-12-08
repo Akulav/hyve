@@ -14,7 +14,7 @@
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::state::{Game, InstanceConfig, Loader, Shared, now_ms};
 use crate::versions;
@@ -425,18 +425,30 @@ pub fn sanitize_mod_name(name: &str) -> Result<String> {
     Ok(clean)
 }
 
-pub fn add_mod(state: &Shared, id: &str, name: &str, bytes: &[u8]) -> Result<String> {
-    state.instance(id).ok_or_else(|| anyhow!("instance not found"))?;
-    let name = sanitize_mod_name(name)?;
-    if bytes.len() < 4 || &bytes[..2] != b"PK" {
-        bail!("{name} is not a valid .jar / .zip archive");
+/// Moves an uploaded mod (streamed to `upload` in `data/tmp`) into the server's mods folder.
+pub fn add_mod_file(state: &Shared, id: &str, name: &str, upload: &Path) -> Result<String> {
+    let result = (|| {
+        state.instance(id).ok_or_else(|| anyhow!("instance not found"))?;
+        let name = sanitize_mod_name(name)?;
+        let mut head = [0u8; 4];
+        let valid = std::fs::File::open(upload).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && &head[..2] == b"PK";
+        if !valid {
+            bail!("{name} is not a valid .jar / .zip archive");
+        }
+        let dir = mods_dir(state, id);
+        std::fs::create_dir_all(&dir)?;
+        let _ = std::fs::remove_file(dir.join(format!("{name}.disabled")));
+        let to = dir.join(&name);
+        if std::fs::rename(upload, &to).is_err() {
+            std::fs::copy(upload, &to)?;
+        }
+        Ok(name)
+    })();
+    let _ = std::fs::remove_file(upload);
+    if result.is_ok() {
+        state.notify();
     }
-    let dir = mods_dir(state, id);
-    std::fs::create_dir_all(&dir)?;
-    let _ = std::fs::remove_file(dir.join(format!("{name}.disabled")));
-    std::fs::write(dir.join(&name), bytes)?;
-    state.notify();
-    Ok(name)
+    result
 }
 
 pub fn toggle_mod(state: &Shared, id: &str, file: &str) -> Result<()> {

@@ -10,12 +10,23 @@ pub fn spawn(state: Shared) {
         .name("telemetry".into())
         .spawn(move || {
             let mut sys = System::new_with_specifics(RefreshKind::nothing());
+            // CPU use is measured between two readings: take the first one now, or the first sample says 100 %
+            sys.refresh_cpu_usage();
             let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).max(1);
+            let mut ticks = 0u32;
             loop {
                 if state.is_quitting() {
                     break;
                 }
-                sample(&state, &mut sys, cpus);
+                // nobody looking and no server running: nothing to measure or redraw
+                let idle = state.watchers() == 0 && state.runtimes.read().values().all(|r| r.pid.is_none());
+                if !idle {
+                    sample(&state, &mut sys, cpus);
+                }
+                ticks = ticks.wrapping_add(1);
+                if ticks.is_multiple_of(30) {
+                    crate::trim_memory();
+                }
                 std::thread::sleep(Duration::from_secs(2));
             }
         })
