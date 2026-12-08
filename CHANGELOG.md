@@ -5,6 +5,17 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+### Added
+- **Host the web panel with [AutoNode](https://github.com/Akulav/auto-node):** deploy Hyve from GitHub as an
+  AutoNode website and open it on your own domain over HTTPS. In headless mode Hyve now takes the `PORT`, `HOST` and
+  `DATA_DIR` a host hands it (also as `HYVE_PORT` / `HYVE_HOST` / `HYVE_DATA_DIR`, any mode; flags still win), and
+  the start-up banner says how to open it through a proxy. README has the steps.
+### Security
+- Behind a reverse proxy on the same computer, wrong access links now count against the visitor's address
+  (`X-Real-IP` / `X-Forwarded-For`, believed only from loopback) instead of the proxy's, so the lock-out after 20
+  wrong links works for proxied visitors too; the access cookie is `Secure` when the proxy says the page is HTTPS.
+
 ## [0.9.0] - 2026-11-29
 ### Added
 - **Server memory that fits your computer:** a new server's "Max RAM" starts at half of what's left after the

@@ -95,6 +95,32 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
+/// Fills what the command line left open from the environment: `HYVE_PORT` / `HYVE_HOST` /
+/// `HYVE_DATA_DIR` always, and in headless mode also the plain `PORT` / `HOST` / `DATA_DIR` that hosts like
+/// AutoNode, systemd units or containers hand a web app. Command-line flags win.
+fn apply_env(a: &mut Args, mode: Mode, env: impl Fn(&str) -> Option<String>) -> Result<(), String> {
+    let get = |name: &str| {
+        env(&format!("HYVE_{name}"))
+            .or_else(|| if mode == Mode::Headless { env(name) } else { None })
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    if a.port.is_none()
+        && let Some(v) = get("PORT")
+    {
+        a.port = Some(v.parse().map_err(|_| format!("PORT / HYVE_PORT must be a port number, not {v:?}"))?);
+    }
+    if a.host.is_none()
+        && let Some(v) = get("HOST")
+    {
+        a.host = Some(v.parse().map_err(|_| format!("HOST / HYVE_HOST must be an IP address, not {v:?}"))?);
+    }
+    if a.data_dir.is_none() {
+        a.data_dir = get("DATA_DIR").map(PathBuf::from);
+    }
+    Ok(())
+}
+
 /// Is there a screen to open a window on?
 fn has_display() -> bool {
     if cfg!(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")) {
@@ -165,7 +191,7 @@ fn urls_for(host: IpAddr, port: u16, token: &str) -> Vec<String> {
     out
 }
 
-fn banner(state: &Shared) {
+fn banner(state: &Shared, host: IpAddr) {
     let urls = state.urls.read().clone();
     let line = "─".repeat(68);
     println!("\n {line}");
@@ -176,6 +202,11 @@ fn banner(state: &Shared) {
         println!("  {}  {u}", if i == 0 { "Local:  " } else { "Network:" });
     }
     println!(" {line}");
+    if host.is_loopback() {
+        // only this computer can connect: a reverse proxy (AutoNode, nginx, Caddy…) publishes the panel
+        let token = state.settings.read().web_token.clone();
+        println!("  Behind a proxy (AutoNode, nginx…): open your site's address with /?token={token}");
+    }
     println!("  Data:     {}", state.paths.root.display());
     println!("  Press Ctrl+C to quit (running servers are stopped cleanly).");
     println!(" {line}\n");
@@ -184,7 +215,7 @@ fn banner(state: &Shared) {
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    let args = match parse_args(&raw) {
+    let mut args = match parse_args(&raw) {
         Ok(a) => a,
         Err(e) => {
             attach_console();
@@ -195,6 +226,10 @@ fn main() {
     let mode = pick_mode(&args);
     if args.help || args.version || mode == Mode::Headless {
         attach_console();
+    }
+    if let Err(e) = apply_env(&mut args, mode, |k| std::env::var(k).ok()) {
+        eprintln!("{e}");
+        std::process::exit(2);
     }
     if args.help {
         print!("{HELP}");
@@ -294,7 +329,7 @@ fn main() {
             if mode == Mode::Desktop {
                 browser::open(&state, &url);
             } else {
-                banner(&state);
+                banner(&state, host);
             }
             runtime.block_on(async {
                 let st = state.clone();
@@ -347,6 +382,32 @@ mod tests {
         assert_eq!(parse_args(&s(&["--after-update"])).unwrap(), Args::default());
         let u = parse_args(&s(&["--uninstall", "--delete-data"])).unwrap();
         assert!(u.uninstall && u.delete_data && !u.install);
+    }
+
+    #[test]
+    fn environment_fills_what_flags_leave_open() {
+        let env = |k: &str| match k {
+            "PORT" => Some("4012".to_string()),
+            "HOST" => Some("127.0.0.1".to_string()),
+            "DATA_DIR" => Some("/var/lib/autonode/data/hyve".to_string()),
+            _ => None,
+        };
+        // AutoNode-style variables in headless mode
+        let mut a = Args::default();
+        apply_env(&mut a, Mode::Headless, env).unwrap();
+        assert_eq!(a.port, Some(4012));
+        assert_eq!(a.host, Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        assert_eq!(a.data_dir, Some(PathBuf::from("/var/lib/autonode/data/hyve")));
+        // a desktop session ignores a stray PORT / DATA_DIR from the shell
+        let mut a = Args::default();
+        apply_env(&mut a, Mode::Desktop, env).unwrap();
+        assert_eq!(a, Args::default());
+        // flags win, HYVE_* beats the plain names and also works on the desktop
+        let mut a = Args { port: Some(9000), ..Default::default() };
+        apply_env(&mut a, Mode::Desktop, |k| (k == "HYVE_PORT" || k == "HYVE_DATA_DIR").then(|| "8000".to_string())).unwrap();
+        assert_eq!(a.port, Some(9000));
+        assert_eq!(a.data_dir, Some(PathBuf::from("8000")));
+        assert!(apply_env(&mut Args::default(), Mode::Headless, |k| (k == "PORT").then(|| "http".to_string())).is_err());
     }
 
     #[test]

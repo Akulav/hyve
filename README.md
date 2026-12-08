@@ -102,6 +102,23 @@ entry with icon and a `hyve` terminal command. *Just run it* skips installing. O
 Running a newer download later offers to update the installed copy in its folder.
 Uninstall with `hyve --uninstall` (add `--delete-data` to remove servers and backups too).
 
+### Linux server with AutoNode (web panel on your domain)
+[AutoNode](https://github.com/Akulav/auto-node) can host Hyve as a website, with HTTPS on your own domain:
+
+1. **Websites → New Website → From GitHub**: `https://github.com/Akulav/hyve`. AutoNode sees the `Cargo.toml`,
+   installs Rust, runs `cargo build --release --locked` and starts `target/release/hyve` (the first build takes a
+   few minutes).
+2. Nothing to configure: Hyve takes AutoNode's `PORT`, `HOST` (127.0.0.1) and `DATA_DIR`, so servers, versions,
+   Java and backups live in the site's data folder (kept across deploys, included in AutoNode's full backups).
+3. Open the site's **Logs**: Hyve prints its access token. Open `https://<your domain>/?token=…` once; the browser
+   remembers it.
+4. The game ports don't go through the website: forward **UDP 5520** (Hytale) and **TCP 25565** (Minecraft) on your
+   router to the server, like for any game server.
+
+Good to know: don't give the site a memory cap smaller than the servers' "Max RAM" (the Java servers run inside the
+site's service), and update Hyve through AutoNode's deploys (a copy built from source never updates itself).
+AutoNode stops a website within 15 seconds, so stop big Minecraft worlds from Hyve before redeploying.
+
 ### macOS (Apple Silicon)
 ```bash
 chmod +x hyve-macos-arm64
@@ -151,6 +168,10 @@ keep everything in place. A copy you first ran without installing brings its `da
 | `--install [--install-dir <path>]` | Linux / macOS: install into a folder (default as above) |
 | `--uninstall [--delete-data]` | Linux / macOS: remove the program (and the data) |
 | `--version`, `--help` | |
+
+`HYVE_PORT`, `HYVE_HOST` and `HYVE_DATA_DIR` do the same as the flags; in headless mode the plain `PORT`, `HOST`
+and `DATA_DIR` that hosts like AutoNode give a web app work too (flags win). Behind a reverse proxy on the same
+computer, wrong access links count against the visitor's address from `X-Real-IP` / `X-Forwarded-For`.
 
 Run it as a service on Linux, for example with systemd:
 

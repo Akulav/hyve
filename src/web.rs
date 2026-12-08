@@ -7,7 +7,8 @@
 //! Every response carries security headers (no framing → no clickjacking, no MIME sniffing, no
 //! Referer, so the one-time `?token=` URL can't leak to a site a page links to). An address that
 //! sends 20 wrong tokens within 10 minutes is answered with 429 until the window ends (except loopback,
-//! the desktop window's own connection).
+//! the desktop window's own connection). Behind a reverse proxy on the same computer (AutoNode, nginx…) the
+//! visitor's address comes from `X-Real-IP` / `X-Forwarded-For`, and HTTPS from `X-Forwarded-Proto`.
 
 use axum::{
     Router,
@@ -104,7 +105,26 @@ fn record_failure(ip: IpAddr) {
 }
 
 fn client_ip(req: &Request) -> Option<IpAddr> {
-    req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
+    let peer = req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0.ip())?;
+    Some(if peer.is_loopback() { forwarded_ip(req.headers()).unwrap_or(peer) } else { peer })
+}
+
+/// The visitor's address a reverse proxy on this computer (AutoNode, nginx, Caddy…) passes on: `X-Real-IP`,
+/// else the last `X-Forwarded-For` entry (the one the proxy added). Only believed from a loopback peer,
+/// so a visitor connecting directly can't pick the address its guesses count against. Without this every
+/// proxied visitor would look like loopback, which is never locked out.
+fn forwarded_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    let real = headers.get("x-real-ip").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
+    real.or_else(|| {
+        let xff = headers.get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).next_back()?;
+        xff.rsplit(',').next()?.trim().parse().ok()
+    })
+}
+
+/// The page was opened over HTTPS through a reverse proxy on this computer (so the cookie can be `Secure`).
+fn proxied_https(req: &Request) -> bool {
+    let peer_local = req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().is_some_and(|c| c.0.ip().is_loopback());
+    peer_local && req.headers().get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
 }
 
 fn cookie_token(headers: &HeaderMap) -> Option<String> {
@@ -138,7 +158,8 @@ async fn auth(State(web): State<Web>, Query(q): Query<HashMap<String, String>>, 
         // remember it in a cookie and drop it from the address bar (a `//host` path would leave the site)
         let path = req.uri().path();
         let mut resp = Redirect::to(if path.starts_with("//") || path.contains('\\') { "/" } else { path }).into_response();
-        let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000");
+        let secure = if proxied_https(&req) { "; Secure" } else { "" };
+        let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{secure}");
         resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
         return resp;
     }
@@ -284,6 +305,34 @@ pub async fn serve(state: Shared, host: std::net::IpAddr, port: u16) -> anyhow::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn req_from(peer: &str, headers: &[(&'static str, &'static str)]) -> Request {
+        let mut r = Request::new(axum::body::Body::empty());
+        for (k, v) in headers {
+            r.headers_mut().append(*k, HeaderValue::from_static(v));
+        }
+        r.extensions_mut().insert(axum::extract::ConnectInfo::<SocketAddr>(peer.parse().unwrap()));
+        r
+    }
+
+    #[test]
+    fn proxied_visitors_are_told_apart() {
+        let ip = |s: &str| Some(s.parse::<IpAddr>().unwrap());
+        // AutoNode / nginx on this computer pass the visitor on
+        assert_eq!(client_ip(&req_from("127.0.0.1:5000", &[("x-real-ip", "203.0.113.7")])), ip("203.0.113.7"));
+        assert_eq!(
+            client_ip(&req_from("127.0.0.1:5000", &[("x-forwarded-for", "10.9.9.9, 198.51.100.2")])),
+            ip("198.51.100.2"),
+            "the proxy's own (last) entry counts, not what the visitor claimed"
+        );
+        // the desktop window: loopback, no proxy headers
+        assert_eq!(client_ip(&req_from("127.0.0.1:5000", &[])), ip("127.0.0.1"));
+        // a direct visitor can't choose its address
+        assert_eq!(client_ip(&req_from("192.0.2.4:5000", &[("x-real-ip", "127.0.0.1")])), ip("192.0.2.4"));
+        assert!(proxied_https(&req_from("127.0.0.1:5000", &[("x-forwarded-proto", "https")])));
+        assert!(!proxied_https(&req_from("192.0.2.4:5000", &[("x-forwarded-proto", "https")])));
+        assert!(!proxied_https(&req_from("127.0.0.1:5000", &[("x-forwarded-proto", "http")])));
+    }
 
     #[test]
     fn reads_cookie_and_checks_origin() {

@@ -143,7 +143,11 @@ scripts/        bump-version.ps1, make-icons.ps1
 - LiveView appends the app next to the `.boot` placeholder in `#main` (CSS hides it). `app.js` must load **before**
   the LiveView glue (it wraps `WebSocket` for the connection hint).
 - Don't reuse the `.input` CSS class for non-inputs (log lines use `ln cmd`).
-- Web panel: every response gets security headers (`web::security_headers`); 20 wrong tokens / 10 min per address → 429 (loopback exempt).
+- Web panel: every response gets security headers (`web::security_headers`); 20 wrong tokens / 10 min per address → 429 (loopback exempt;
+  behind a local reverse proxy the address is `X-Real-IP` / last `X-Forwarded-For`, believed only from loopback).
+- AutoNode (Akulav/auto-node) hosts Hyve as a Rust website: it builds `target/release/hyve` and sets `PORT`,
+  `HOST=127.0.0.1`, `DATA_DIR` (`main::apply_env`, headless only; `HYVE_*` always). Its unit stops a site after 15 s
+  (`KillMode=mixed`).
 - The desktop window stays tao + wry showing the LiveView UI (native title bar = full-size Windows 11 caption buttons). A GPUI rewrite was assessed in 2026-11 and deferred: it would be a second, native copy of the whole UI next to the web panel.
 - Branding: "Made by Akulav" in the sidebar, About, headless banner, exe/setup version info, Info.plist.
 - Windows release builds use the GUI subsystem; `attach_console()` makes `--headless/--version/--help` print.
