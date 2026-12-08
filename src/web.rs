@@ -46,6 +46,7 @@ pub fn router(state: Shared) -> Router {
         .route("/ws", get(ws))
         .route("/api/status", get(status))
         .route("/api/instances/{id}/mods", post(upload_mods).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)))
+        .route("/api/instances/{id}/backups/import", post(import_chunk).layer(DefaultBodyLimit::max(IMPORT_CHUNK_MAX)))
         .route_layer(middleware::from_fn_with_state(web.clone(), require_session))
         // public: signing in, assets (no secrets in them)
         .route("/login", post(login))
@@ -416,6 +417,93 @@ async fn upload_mods(State(web): State<Web>, Path(id): Path<String>, mut form: M
     }
     let code = if errors.is_empty() { StatusCode::OK } else { StatusCode::BAD_REQUEST };
     (code, axum::Json(serde_json::json!({ "saved": saved, "errors": errors }))).into_response()
+}
+
+/// Backup imports arrive in pieces (app.js sends 16 MiB), so a proxy's upload limit (Cloudflare: 100 MB)
+/// doesn't stop a big world.
+const IMPORT_CHUNK_MAX: usize = 64 * 1024 * 1024;
+const IMPORT_MAX: u64 = 64 * 1024 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct ChunkQuery {
+    upload: String,
+    #[serde(default)]
+    offset: u64,
+    #[serde(default)]
+    finish: Option<String>,
+    #[serde(default)]
+    name: String,
+}
+
+fn json_err(code: StatusCode, msg: impl Into<String>) -> Response {
+    (code, axum::Json(serde_json::json!({ "error": msg.into() }))).into_response()
+}
+
+/// One piece of a backup upload: appended at `offset` to `data/tmp/upload-<upload>.part`; with `finish`,
+/// the file is handed to the import task.
+async fn import_chunk(State(web): State<Web>, Path(id): Path<String>, Query(q): Query<ChunkQuery>, body: axum::body::Bytes) -> Response {
+    let st = web.state.clone();
+    if st.instance(&id).is_none() {
+        return json_err(StatusCode::NOT_FOUND, "instance not found");
+    }
+    if !(8..=64).contains(&q.upload.len()) || !q.upload.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return json_err(StatusCode::BAD_REQUEST, "bad upload id");
+    }
+    let part = st.paths.tmp.join(format!("upload-{}.part", q.upload));
+    let have = tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
+    if !body.is_empty() {
+        if have != q.offset {
+            return (StatusCode::CONFLICT, axum::Json(serde_json::json!({ "error": "upload out of order", "have": have }))).into_response();
+        }
+        if have + body.len() as u64 > IMPORT_MAX {
+            let _ = tokio::fs::remove_file(&part).await;
+            return json_err(StatusCode::PAYLOAD_TOO_LARGE, "that file is too big (64 GB at most)");
+        }
+        if have == 0 {
+            forget_stale_uploads(&st.paths.tmp).await;
+        }
+        let write = async {
+            use tokio::io::AsyncWriteExt;
+            let mut f = tokio::fs::OpenOptions::new().create(true).append(true).open(&part).await?;
+            f.write_all(&body).await?;
+            f.flush().await
+        };
+        if let Err(e) = write.await {
+            let _ = tokio::fs::remove_file(&part).await;
+            return json_err(StatusCode::INTERNAL_SERVER_ERROR, format!("cannot save the upload: {e}"));
+        }
+    }
+    let have = have + body.len() as u64;
+    if q.finish.is_none() {
+        return axum::Json(serde_json::json!({ "have": have })).into_response();
+    }
+    if !q.name.to_ascii_lowercase().ends_with(".zip") {
+        let _ = tokio::fs::remove_file(&part).await;
+        return json_err(StatusCode::BAD_REQUEST, "choose a .zip file");
+    }
+    if have == 0 {
+        return json_err(StatusCode::BAD_REQUEST, "the file is empty");
+    }
+    let file = st.paths.tmp.join(format!("upload-{}.zip", q.upload));
+    if let Err(e) = tokio::fs::rename(&part, &file).await {
+        return json_err(StatusCode::INTERNAL_SERVER_ERROR, format!("cannot save the upload: {e}"));
+    }
+    match crate::actions::import_backup(&st, &id, file, q.name) {
+        Ok(_) => axum::Json(serde_json::json!({ "ok": "Uploaded. Importing it now: the backup shows up in the list when it's ready." })).into_response(),
+        Err(e) => json_err(StatusCode::CONFLICT, format!("{e:#}")),
+    }
+}
+
+/// Pieces of uploads that were never finished (closed tab, lost connection), after a day.
+async fn forget_stale_uploads(tmp: &std::path::Path) {
+    let Ok(mut rd) = tokio::fs::read_dir(tmp).await else { return };
+    while let Ok(Some(e)) = rd.next_entry().await {
+        let name = e.file_name().to_string_lossy().to_string();
+        let old = e.metadata().await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(86_400));
+        if name.starts_with("upload-") && name.ends_with(".part") && old {
+            let _ = tokio::fs::remove_file(e.path()).await;
+        }
+    }
 }
 
 async fn status(State(web): State<Web>) -> impl IntoResponse {

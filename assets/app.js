@@ -1,5 +1,5 @@
 // Hyve page helpers (the UI itself is rendered by the Rust server over the LiveView socket):
-// drag & drop / file-picker uploads of mods, and a "connection lost" hint.
+// drag & drop / file-picker uploads of mods and backups, and a "connection lost" hint.
 (function () {
   "use strict";
 
@@ -8,7 +8,11 @@
   }
 
   function status(instance, text, cls) {
-    var s = document.getElementById("drop-status-" + instance);
+    setStatus("drop-status-" + instance, text, cls);
+  }
+
+  function setStatus(id, text, cls) {
+    var s = document.getElementById(id);
     if (s) {
       s.textContent = text;
       s.className = "drop-status " + (cls || "");
@@ -29,6 +33,44 @@
         else status(instance, ok + " mod(s) added", "ok");
       })
       .catch(function (e) { status(instance, "Upload failed: " + e, "err"); });
+  }
+
+  // backup import: sent in 16 MiB pieces (a proxy like Cloudflare refuses single uploads over 100 MB)
+  var CHUNK = 16 * 1024 * 1024;
+  function uploadBackup(instance, files) {
+    var f = files && files[0];
+    if (!f) return;
+    var sid = "backup-status-" + instance;
+    if (!/\.zip$/i.test(f.name)) { setStatus(sid, "Choose a .zip file", "err"); return; }
+    var up = "";
+    while (up.length < 24) up += Math.random().toString(36).replace(/[^a-z0-9]/g, "");
+    var base = "/api/instances/" + encodeURIComponent(instance) + "/backups/import?upload=" + up.slice(0, 24);
+    var offset = 0;
+    function reply(r) {
+      return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+        return j;
+      });
+    }
+    function next() {
+      if (offset >= f.size) {
+        setStatus(sid, "Uploaded " + f.name + ", importing…", "busy");
+        return fetch(base + "&offset=" + offset + "&finish=1&name=" + encodeURIComponent(f.name), { method: "POST", credentials: "same-origin" })
+          .then(reply)
+          .then(function (j) { setStatus(sid, j.ok, "ok"); });
+      }
+      var end = Math.min(offset + CHUNK, f.size);
+      setStatus(sid, "Uploading " + f.name + " · " + Math.floor((offset / f.size) * 100) + "%", "busy");
+      return fetch(base + "&offset=" + offset, { method: "POST", body: f.slice(offset, end), credentials: "same-origin" })
+        .then(reply)
+        .then(function () { offset = end; return next(); });
+    }
+    next().catch(function (e) { setStatus(sid, "Import failed: " + (e.message || e), "err"); });
+  }
+
+  function send(kind, instance, files) {
+    if (kind === "backup") uploadBackup(instance, files);
+    else upload(instance, files);
   }
 
   var depth = 0;
@@ -61,12 +103,12 @@
     document.querySelectorAll("[data-dropzone].over").forEach(function (x) { x.classList.remove("over"); });
     // dropped anywhere on a page that has a mod zone: upload to that instance
     var z = zoneFor(e.target) || document.querySelector("[data-dropzone]");
-    if (z) upload(z.getAttribute("data-instance"), e.dataTransfer.files);
+    if (z) send(z.getAttribute("data-dropzone"), z.getAttribute("data-instance"), e.dataTransfer.files);
   });
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (t && t.matches && t.matches("input[type=file][data-upload]")) {
-      upload(t.getAttribute("data-instance"), t.files);
+      send(t.getAttribute("data-upload"), t.getAttribute("data-instance"), t.files);
       t.value = "";
     }
   }, true);

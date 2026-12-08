@@ -161,6 +161,24 @@ pub fn backup_now(state: &Shared, id: &str, label: String) -> Result<String> {
     }))
 }
 
+/// Turns an uploaded zip (`upload`, deleted afterwards) into a backup of the instance, as a task.
+pub fn import_backup(state: &Shared, id: &str, upload: std::path::PathBuf, name: String) -> Result<String> {
+    let Some(inst) = state.instance(id) else {
+        let _ = std::fs::remove_file(&upload);
+        bail!("instance not found");
+    };
+    if let Err(e) = busy(state, id) {
+        let _ = std::fs::remove_file(&upload);
+        return Err(e);
+    }
+    let id = id.to_string();
+    Ok(spawn_task(state, format!("Import a backup into {}", inst.name), Some(&id.clone()), move |st, task| async move {
+        st.task_update(&task, Some("Unpacking and checking the archive…"), None);
+        let file = backup::import(&st, &id, upload, &name).await?;
+        Ok(format!("Backup imported: {file}. Restore it from the Backups tab."))
+    }))
+}
+
 pub fn restore(state: &Shared, id: &str, file: String) -> Result<String> {
     let inst = state.instance(id).ok_or_else(|| anyhow!("instance not found"))?;
     if state.status(id).is_active() {

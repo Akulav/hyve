@@ -55,7 +55,9 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 
 ### 🧰 Manage
 - **1-click server updates** with a backup first; switch versions up or down.
-- World + mods **backups**, restorable in one click (with a safety backup first).
+- World + mods **backups**, restorable in one click (with a safety backup first). **Import** backups too: drop a
+  `.zip` on a server's Backups tab (a Hyve backup, a zipped server folder, or one Minecraft world); big files are
+  sent in pieces, so they get through proxies like Cloudflare.
 - Drag & drop mods, enable / disable with a switch; Java installed for you when missing.
 
 </td>

@@ -592,6 +592,11 @@ fn Backups(id: String, tick: u64) -> Element {
         Game::Minecraft => "Packs every world folder, mods/, config/, server.properties and the player lists (ops, whitelist, bans) into one zip. Updates and restores make one automatically first.",
     };
 
+    let import_text = match state.instance(&id).map(|i| i.game).unwrap_or_default() {
+        Game::Hytale => "a Hyve backup or a zipped server folder (its universe/ and mods/ are kept). It's added to the list below; Restore puts it in place.",
+        Game::Minecraft => "a Hyve backup, a zipped server folder or a single world folder. It's added to the list below; Restore puts it in place.",
+    };
+
     rsx! {
         div { class: "panel glass",
             h3 { "Back up world + mods" }
@@ -605,6 +610,15 @@ fn Backups(id: String, tick: u64) -> Element {
                 if desktop { button { class: "btn ghost", onclick: move |_| { let _ = std::fs::create_dir_all(&dir); let _ = open::that_detached(&dir); }, Icon { name: "folder" } "Folder" } }
             }
             if running { p { class: "muted small", "The server is running: it is asked to save first. For a guaranteed-consistent copy, stop it before backing up." } }
+        }
+        div { class: "dropzone glass", "data-dropzone": "backup", "data-instance": "{id}",
+            Icon { name: "upload" }
+            div {
+                b { "Import a backup: drop a .zip here" }
+                p { class: "muted small", "or " label { class: "link", "choose a file" input { r#type: "file", accept: ".zip", "data-upload": "backup", "data-instance": "{id}", hidden: true } }
+                    " · {import_text}" }
+            }
+            div { class: "drop-status", id: "backup-status-{id}" }
         }
         div { class: "panel glass",
             h3 { "Backups ({list.len()})" }

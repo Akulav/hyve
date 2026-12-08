@@ -5,6 +5,16 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-08
+### Added
+- **Import backups:** drop a `.zip` on a server's Backups tab (or choose one): a backup from another Hyve, a zipped
+  server folder, or (Minecraft) a single world folder, which becomes the world the server loads. Hyve finds the
+  world + mods inside, even one folder deep, keeps only those (no server jars), and adds it to the list; Restore puts
+  it in place. Uploads go in 16 MB pieces, so a large world also gets through Cloudflare's 100 MB upload limit.
+### Fixed
+- Restoring a backup replaces only what the backup holds. It used to clear every world, mods/, configs and player
+  list first, so a backup without one of them (like an imported single world) removed it.
+
 ## [0.11.0] - 2026-12-08
 ### Changed
 - **A real sign-in page instead of `?token=` links.** Browsers now sign in with a password. The first visit asks

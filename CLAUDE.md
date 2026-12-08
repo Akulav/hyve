@@ -78,7 +78,8 @@ src/
   mcprops.rs    server.properties read/write in place (Java escapes) + the editor's field schema
   instance.rs   create/delete, version files copy, worlds (seed configs), mods
   versions.rs   version cache, Hytale Downloader CLI, launcher import, zip/folder import
-  backup.rs     world + mods zips, restore (safety backup first)
+  backup.rs     world + mods zips, restore (safety backup first; replaces only the zip's top-level items), import
+                (layout detection; uploads arrive in 16 MiB pieces at /api/instances/{id}/backups/import)
   actions.rs    background tasks: 1-click update, version switch, backup/restore, downloads, Java install
   java.rs       Java detection (setting, managed copies, JAVA_HOME, PATH, then vendor/package-manager folders; `java -version` cached per file), Temurin install (Adoptium API)
   sizing.rs     RAM-aware default heap for new servers, over-commit warning at start (the JVM sizes its own threads)
