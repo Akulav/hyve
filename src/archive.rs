@@ -117,8 +117,10 @@ pub fn release_file_cache(dir: &Path) -> (usize, u64) {
         if len < 64 * 1024 {
             continue;
         }
-        // SAFETY: a valid descriptor; the call only gives the kernel advice
+        // pages not on disk yet (a world just saved) can't be dropped: write them out first
+        // SAFETY: a valid descriptor; fdatasync writes, posix_fadvise only gives the kernel advice
         unsafe {
+            libc::fdatasync(file.as_raw_fd());
             libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
         }
         files += 1;

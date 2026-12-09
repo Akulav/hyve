@@ -18,6 +18,7 @@ mod download;
 mod instance;
 mod java;
 mod login;
+mod memory;
 mod mcprops;
 mod minecraft;
 mod net;

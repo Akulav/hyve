@@ -5,6 +5,16 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-09
+### Fixed
+- **Memory still grew with every server start / stop on Linux** (about 200 MB per run in AutoNode): 0.13.1 only
+  released cache a minute later, only for files already written to disk, and only inside the data folder. Now,
+  15 seconds after the last server stops (or task ends), Hyve first writes the data folder's pending changes to disk
+  (the world a server saved on stop), then drops their cache, and then asks the service's cgroup to reclaim the
+  rest of its file cache too (the Java runtime and anything else outside the data folder; Linux 5.19+ with a root
+  service, as AutoNode's are). Hyve's log now shows the breakdown each time, e.g. *service memory 626 MB → 41 MB
+  (file cache 580 MB → 3 MB, programs 36 MB, files in RAM folders 0 MB); Hyve itself 34 MB*.
+
 ## [0.13.1] - 2026-12-09
 ### Fixed
 - **Hyve looked like it used over a gigabyte while idle on Linux** (AutoNode, systemd): systemd counts the file cache

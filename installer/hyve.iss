@@ -15,7 +15,7 @@
 
 #ifndef AppVersion
   ; scripts\bump-version.ps1 keeps this in sync with Cargo.toml
-  #define AppVersion "0.13.1"
+  #define AppVersion "0.13.2"
 #endif
 #ifndef Exe
   #define Exe "..\target\release\hyve.exe"
