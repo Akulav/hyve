@@ -36,15 +36,24 @@ pub fn recommended_heap_mb(game: Game, total_mb: u64, committed_mb: u64) -> u32 
     HEAP_CHOICES.iter().copied().filter(|&m| m <= want && m >= floor).max().unwrap_or(floor)
 }
 
-/// Total RAM in MB (from the telemetry sampler, or measured now before its first sample).
+/// RAM in MB the servers can use: the machine's, or the service's / container's memory limit when that
+/// is lower (from the telemetry sampler, or measured now before its first sample).
 pub fn total_ram_mb(state: &Shared) -> u64 {
-    let sampled = state.host.read().ram_total_mb;
-    if sampled > 0 {
-        return sampled;
+    let mut machine = state.host.read().ram_total_mb;
+    if machine == 0 {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_memory();
+        machine = sys.total_memory() / (1024 * 1024);
     }
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
-    sys.total_memory() / (1024 * 1024)
+    crate::memory::usable_ram_mb(machine)
+}
+
+/// Whether a server's heap can be committed up front (`-Xms` = `-Xmx` + AlwaysPreTouch): the heap plus
+/// the JVM's own memory beside it (about an eighth of the heap + 512 MB: code, threads, GC tables) must
+/// fit in the RAM left after the OS reserve and the other running servers. Otherwise the heap grows
+/// as needed, so a tight machine or container doesn't start swapping.
+pub fn heap_fits(total_mb: u64, committed_mb: u64, heap_mb: u64) -> bool {
+    total_mb > 0 && committed_mb + heap_mb + heap_mb / 8 + 512 <= total_mb.saturating_sub(os_reserve_mb(total_mb))
 }
 
 /// Max heap of the servers that are running now, other than `except`.
@@ -181,6 +190,16 @@ pub fn cores() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commits_the_heap_only_when_it_fits() {
+        // 16 GB container: 12 GB used to be committed up front and pushed it into swap
+        assert!(!heap_fits(16 * 1024, 0, 12 * 1024));
+        assert!(heap_fits(16 * 1024, 0, 8 * 1024));
+        assert!(heap_fits(32 * 1024, 0, 12 * 1024));
+        assert!(!heap_fits(32 * 1024, 12 * 1024, 12 * 1024));
+        assert!(!heap_fits(0, 0, 4096));
+    }
 
     #[test]
     fn picks_the_collector_for_the_machine() {

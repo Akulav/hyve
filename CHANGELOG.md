@@ -5,6 +5,14 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-09
+### Fixed
+- **Heap sizing now respects a container's or service's memory limit** (LXC / Docker / systemd `MemoryMax`,
+  `MemoryHigh`): Hyve used the machine's RAM, so in a capped container it could commit a 12 GB heap up front and push
+  the container into swap. The default heap, the RAM hints and the memory warning use the lower limit.
+- **The heap is committed up front only when it really fits**: the heap plus the JVM's own memory beside it
+  (about an eighth of the heap + 512 MB) must fit after the OS reserve; otherwise it grows as needed.
+
 ## [0.13.3] - 2026-12-09
 ### Fixed
 - **The idle cache release could miss its turn**: it was checked only every 10 s, so a stop followed soon by a

@@ -94,7 +94,7 @@ impl Machine {
     pub fn for_start(state: &Shared, id: &str, inst: &InstanceConfig) -> Self {
         let total = crate::sizing::total_ram_mb(state);
         let committed = crate::sizing::committed_heap_mb(state, Some(id));
-        Self { cores: crate::sizing::cores(), roomy: crate::sizing::overcommit_warning(total, committed, inst.max_memory_mb as u64).is_none() }
+        Self { cores: crate::sizing::cores(), roomy: crate::sizing::heap_fits(total, committed, inst.max_memory_mb as u64) }
     }
 }
 

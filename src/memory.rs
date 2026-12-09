@@ -43,6 +43,32 @@ pub fn parse_stat(text: &str, service: u64) -> Usage {
     u
 }
 
+/// A cgroup memory limit file's value (`memory.max` / `memory.high`): bytes, or None for "max".
+pub fn parse_limit(text: &str) -> Option<u64> {
+    text.trim().parse::<u64>().ok().filter(|&b| b > 0 && b < 1 << 60) // larger = "no limit"
+}
+
+/// The RAM Hyve's servers can really use, in MB: the machine's (`machine_mb`), or less when the
+/// service or its container is capped (systemd's `MemoryMax` / `MemoryHigh`, an LXC / Docker limit).
+/// The heap sizing, the "fits in RAM" check and the panel use this.
+pub fn usable_ram_mb(machine_mb: u64) -> u64 {
+    match cgroup_limit_bytes() {
+        Some(b) if machine_mb == 0 => b / (1024 * 1024),
+        Some(b) => machine_mb.min(b / (1024 * 1024)),
+        None => machine_mb,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn cgroup_limit_bytes() -> Option<u64> {
+    linux::limit()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cgroup_limit_bytes() -> Option<u64> {
+    None
+}
+
 fn mb(b: u64) -> String {
     format!("{} MB", b / (1024 * 1024))
 }
@@ -73,6 +99,26 @@ mod linux {
         let path = parse_cgroup_path(&std::fs::read_to_string("/proc/self/cgroup").ok()?)?;
         let dir = PathBuf::from(format!("/sys/fs/cgroup{path}"));
         dir.join("memory.stat").is_file().then_some(dir)
+    }
+
+    /// The tightest `memory.max` / `memory.high` from Hyve's cgroup up to the root (a container's own
+    /// limit sits on its root cgroup, seen as `/sys/fs/cgroup` inside it).
+    pub fn limit() -> Option<u64> {
+        let path = parse_cgroup_path(&std::fs::read_to_string("/proc/self/cgroup").ok()?)?;
+        let root = Path::new("/sys/fs/cgroup");
+        let mut dir = root.join(path.trim_start_matches('/'));
+        let mut best: Option<u64> = None;
+        loop {
+            for f in ["memory.max", "memory.high"] {
+                if let Some(b) = std::fs::read_to_string(dir.join(f)).ok().as_deref().and_then(parse_limit) {
+                    best = Some(best.map_or(b, |x| x.min(b)));
+                }
+            }
+            if dir == root || !dir.pop() || !dir.starts_with(root) {
+                break;
+            }
+        }
+        best
     }
 
     pub fn usage() -> Option<Usage> {
@@ -143,6 +189,16 @@ pub fn release_idle_cache(_root: &std::path::Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_memory_limits() {
+        assert_eq!(parse_limit("max
+"), None);
+        assert_eq!(parse_limit("17179869184
+"), Some(17_179_869_184));
+        assert_eq!(parse_limit("0"), None);
+        assert_eq!(parse_limit("9223372036854771712"), None); // "no limit" on cgroup v1
+    }
 
     #[test]
     fn reads_the_cgroup_and_its_memory() {

@@ -84,7 +84,8 @@ src/
   java.rs       Java detection (setting, managed copies, JAVA_HOME, PATH, then vendor/package-manager folders; `java -version` cached per file), Temurin install (Adoptium API)
   sizing.rs     RAM-aware default heap, over-commit warning, GC auto-tuning (`tuned_jvm_flags`: tuned G1, or generational
                 ZGC on Java 21+ / 8+ cores / 6+ GB Minecraft heaps; Hytale stays G1 for its AOT cache; the user's JVM
-                options win; `-Xms`=`-Xmx` + AlwaysPreTouch only when the heap fits the RAM, `process::Machine`)
+                options win; `-Xms`=`-Xmx` + AlwaysPreTouch only when heap + JVM overhead fit, `heap_fits`; RAM =
+                min(machine, cgroup/container limit) via `memory::usable_ram_mb`)
   account.rs    Hytale account: device-code sign-in once (client hytale-server), refresh-token rotation (saved
                 under a lock), game session per server start → HYTALE_SERVER_SESSION/IDENTITY_TOKEN + --owner-uuid
   login.rs      parses sign-in prompts (downloader + server console) for the LoginCard; auto-open in desktop mode
