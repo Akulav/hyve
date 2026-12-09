@@ -27,9 +27,7 @@ pub fn spawn(state: Shared) {
                 if ticks.is_multiple_of(30) {
                     crate::trim_memory();
                 }
-                if ticks.is_multiple_of(5) {
-                    release_cache_when_idle(&state);
-                }
+                release_cache_when_idle(&state); // an atomic read unless it is due
                 std::thread::sleep(Duration::from_secs(2));
             }
         })

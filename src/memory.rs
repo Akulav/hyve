@@ -84,11 +84,23 @@ mod linux {
     /// Asks the kernel to drop up to `bytes` of the service's cache (`memory.reclaim`, Linux 5.19+; needs
     /// write access to the cgroup, which a root service has). Program memory is left alone where the kernel
     /// supports `swappiness=0`; without it, nothing but Hyve's few MB could be swapped (no server runs).
-    fn reclaim(bytes: u64) {
-        let Some(dir) = cgroup_dir() else { return };
+    /// Returns what happened, for the log.
+    fn reclaim(bytes: u64) -> String {
+        let Some(dir) = cgroup_dir() else { return "no cgroup found".into() };
         let file = dir.join("memory.reclaim");
-        if std::fs::write(&file, format!("{bytes} swappiness=0")).is_err() {
-            let _ = std::fs::write(&file, bytes.to_string());
+        if !file.exists() {
+            return "the kernel has no memory.reclaim (Linux 5.19+)".into();
+        }
+        let mut res = std::fs::write(&file, format!("{bytes} swappiness=0"));
+        if matches!(&res, Err(e) if e.raw_os_error() == Some(libc::EINVAL)) {
+            res = std::fs::write(&file, bytes.to_string()); // kernels before 6.x take no swappiness=
+        }
+        match res {
+            Ok(()) => "reclaim ok".into(),
+            // asked for all of it; EAGAIN = the kernel freed what it could, but not everything
+            Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => "reclaim partial".into(),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "reclaim not allowed (the service isn't root)".into(),
+            Err(e) => format!("reclaim failed: {e}"),
         }
     }
 
@@ -103,13 +115,15 @@ mod linux {
     pub fn release(root: &Path) -> String {
         let before = usage();
         let (files, _) = crate::archive::release_file_cache(root);
-        if let Some(u) = usage().filter(|u| u.file > 16 * 1024 * 1024) {
-            reclaim(u.file);
-        }
+        let reclaimed = match usage() {
+            Some(u) if u.file > 16 * 1024 * 1024 => reclaim(u.file),
+            Some(_) => "little cache left".into(),
+            None => "no cgroup memory files".into(),
+        };
         let rss = mb(own_rss());
         match (before, usage()) {
-            (Some(b), Some(a)) => format!("idle: released the file cache ({files} files in the data folder); {}; Hyve itself {rss}", describe(b, a)),
-            _ => format!("idle: released the file cache of {files} files in the data folder; Hyve itself {rss}"),
+            (Some(b), Some(a)) => format!("idle: released the file cache ({files} files in the data folder, {reclaimed}); {}; Hyve itself {rss}", describe(b, a)),
+            _ => format!("idle: released the file cache of {files} files in the data folder ({reclaimed}); Hyve itself {rss}"),
         }
     }
 }

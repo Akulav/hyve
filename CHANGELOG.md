@@ -5,6 +5,13 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-09
+### Fixed
+- **The idle cache release could miss its turn**: it was checked only every 10 s, so a stop followed soon by a
+  restart or another start skipped it. It is now checked every 2 s and runs 15 s after the last server stops.
+  Its log line also says whether the kernel let Hyve reclaim the service's cache (*reclaim ok / partial / not
+  allowed / no memory.reclaim*), so the remaining memory can be explained.
+
 ## [0.13.2] - 2026-12-09
 ### Fixed
 - **Memory still grew with every server start / stop on Linux** (about 200 MB per run in AutoNode): 0.13.1 only
