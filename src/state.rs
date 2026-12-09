@@ -549,6 +549,9 @@ pub struct AppState {
     changes: watch::Sender<u64>,
     pub quitting: AtomicBool,
     pub quit: tokio::sync::Notify,
+    /// When disk-heavy work last ended (a server stopped, a task finished), ms; 0 = nothing pending.
+    /// The telemetry thread releases the file cache a minute later, once nothing runs.
+    pub io_settled_at: std::sync::atomic::AtomicI64,
 }
 
 pub type Shared = Arc<AppState>;
@@ -587,6 +590,7 @@ impl AppState {
             changes,
             quitting: AtomicBool::new(false),
             quit: tokio::sync::Notify::new(),
+            io_settled_at: std::sync::atomic::AtomicI64::new(0),
         });
         state.save_settings()?;
         Ok(state)
@@ -720,7 +724,13 @@ impl AppState {
         self.notify();
     }
 
+    /// Disk-heavy work just ended: the file cache it left can be released once Hyve is idle.
+    pub fn io_settled(&self) {
+        self.io_settled_at.store(now_ms(), Ordering::Relaxed);
+    }
+
     pub fn task_finish(&self, id: &str, result: &Result<String>) {
+        self.io_settled();
         if let Some(t) = self.tasks.write().iter_mut().find(|t| t.id == id) {
             t.ended_at = Some(now_ms());
             t.login = None;

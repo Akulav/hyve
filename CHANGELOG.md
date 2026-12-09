@@ -5,6 +5,14 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-09
+### Fixed
+- **Hyve looked like it used over a gigabyte while idle on Linux** (AutoNode, systemd): systemd counts the file cache
+  of everything a service read or wrote as its memory - a Hytale server reading its 3.3 GB `Assets.zip`, jars, worlds,
+  backups, downloads - and that stayed charged after the servers stopped. Hyve itself uses about 35 MB idle. A minute
+  after the last server stops or task ends, with nothing running, Hyve now tells the kernel it may drop the cached
+  pages of its data folder, so the service's memory goes back down. Nothing is lost: files are read again when needed.
+
 ## [0.13.0] - 2026-12-08
 ### Added
 - **Java tuned to your machine** (server Settings → *Tune Java to this computer*, on by default): Hyve picks the

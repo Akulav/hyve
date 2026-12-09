@@ -102,6 +102,31 @@ fn add_file(zw: &mut zip::ZipWriter<File>, path: &Path, name: &str, opts: Simple
 }
 
 /// All files below `dir` (no symlink following).
+/// Linux: tells the kernel it may forget the cached contents of the files below `dir` (64 KB and up).
+/// systemd counts a service's file cache as its memory, so after a server ran (it read the 3.3 GB
+/// Assets.zip, jars and worlds) or a backup / download, Hyve would look like it uses gigabytes while
+/// idle. Only clean pages go; nothing is lost and the files are read again when needed. Returns
+/// (files, bytes) looked at.
+#[cfg(target_os = "linux")]
+pub fn release_file_cache(dir: &Path) -> (usize, u64) {
+    use std::os::fd::AsRawFd;
+    let (mut files, mut bytes) = (0, 0);
+    for f in walk_files(dir) {
+        let Ok(file) = std::fs::File::open(&f) else { continue };
+        let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+        if len < 64 * 1024 {
+            continue;
+        }
+        // SAFETY: a valid descriptor; the call only gives the kernel advice
+        unsafe {
+            libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
+        }
+        files += 1;
+        bytes += len;
+    }
+    (files, bytes)
+}
+
 pub fn walk_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];

@@ -90,7 +90,9 @@ src/
   login.rs      parses sign-in prompts (downloader + server console) for the LoginCard; auto-open in desktop mode
   net.rs        LAN IP, public IP (api.ipify.org, every 30 min) for the Connect panel's Copy buttons
   telemetry.rs  2 s sampler (sysinfo): machine + per-server CPU/RAM/players history; idle (no panel, no server) = no
-                sampling; on Linux it also returns freed heap to the OS (`malloc_trim`; glibc arenas capped at 2)
+                sampling; on Linux it also returns freed heap to the OS (`malloc_trim`; glibc arenas capped at 2) and, a minute
+                after a server stop / task end with nothing running, drops the data folder's file cache
+                (`archive::release_file_cache`, posix_fadvise DONTNEED): systemd's MemoryCurrent (AutoNode) counts it
   updater.rs    GitHub releases check, SHA-256 verified install, Windows setup / Unix swap + relaunch
   archive.rs    zip extract/pack, tree copy; download.rs HTTP download with task progress
 assets/         style.css (dark theme in the tokens shared by Akulav's apps, from auto-node's app.css: tokens in the first :root, spacing scale in the second), app.js (drag & drop uploads, connection hint), logo.svg, icons

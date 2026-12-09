@@ -411,6 +411,7 @@ async fn start_claimed(state: &Shared, id: &str, inst: &InstanceConfig) -> Resul
             None => "Server was terminated".to_string(),
         };
         st.system_log(&id, if crashed { format!("{msg} (crash)") } else { msg });
+        st.io_settled();
         if crashed && !st.is_quitting() {
             let (auto, recent) = (st.instance(&id).is_some_and(|i| i.auto_restart), st.with_runtime(&id, |r| r.crash_times.len()));
             if auto && recent <= MAX_CRASHES {

@@ -26,11 +26,36 @@ pub fn spawn(state: Shared) {
                 ticks = ticks.wrapping_add(1);
                 if ticks.is_multiple_of(30) {
                     crate::trim_memory();
+                    release_cache_when_idle(&state);
                 }
                 std::thread::sleep(Duration::from_secs(2));
             }
         })
         .expect("telemetry thread");
+}
+
+/// A minute after the last server stopped or task ended, with nothing running now: hand the file cache
+/// of the data folder back (systemd counts it as the service's memory; see `archive::release_file_cache`).
+fn release_cache_when_idle(state: &Shared) {
+    use std::sync::atomic::Ordering;
+    let at = state.io_settled_at.load(Ordering::Relaxed);
+    if at == 0 || now_ms() - at < 60_000 {
+        return;
+    }
+    let busy = state.runtimes.read().values().any(|r| r.status.is_active() || r.pid.is_some())
+        || state.tasks.read().iter().any(|t| t.status == crate::state::TaskStatus::Running);
+    if busy {
+        return;
+    }
+    // only if nothing new happened meanwhile (else the next round does it)
+    let claimed = state.io_settled_at.compare_exchange(at, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok();
+    #[cfg(target_os = "linux")]
+    if claimed {
+        let (files, bytes) = crate::archive::release_file_cache(&state.paths.root);
+        crate::logln(&format!("released the file cache of {files} files ({})", crate::state::human_bytes(bytes)));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = claimed; // Windows doesn't count the file cache against a program
 }
 
 fn sample(state: &Shared, sys: &mut System, cpus: usize) {
