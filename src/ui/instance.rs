@@ -679,7 +679,7 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
         if own_gc {
             "Your JVM arguments choose the collector; Hyve only fixes the heap and adds safe extras.".to_string()
         } else {
-            format!("{cores} cores: {}. When the RAM allows, the heap starts at Max RAM (no resizing pauses); otherwise Min RAM applies.", crate::sizing::collector(inst.game, cores, f.max_memory_mb, java).describe())
+            format!("{cores} cores: {}. Keeps the server within Max RAM; when the RAM allows, the heap is reserved up front (no resizing pauses).", crate::sizing::collector(inst.game, cores, f.max_memory_mb, java).describe())
         }
     };
     let java_hint = if hytale {
@@ -690,8 +690,15 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
         "picked by Hyve".to_string()
     };
 
+    let budget = if f.auto_tune && f.max_memory_mb > 0 {
+        let (heap, _) = crate::sizing::heap_in_budget(f.max_memory_mb);
+        format!("The whole server stays within Max RAM: {:.1} GB for the game (Java heap), the rest for Java itself.", heap as f64 / 1024.0)
+    } else {
+        "Max RAM is the Java heap; Java itself needs roughly 15-20 % more on top.".to_string()
+    };
+
     rsx! {
-        div { class: "grid3",
+        div { class: "grid2 settings",
             div { class: "panel glass form",
                 h3 { "Server" }
                 label { class: "field", span { "Name" } input { class: "input", value: "{f.name}", oninput: move |e| form.write().name = e.value() } }
@@ -713,45 +720,30 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                         }
                     }
                 }
+                small { class: "field-note", "{budget}" }
                 if hytale {
-                    label { class: "field", span { "Update channel" }
-                        select { class: "input", onchange: move |e| form.write().patchline = e.value(),
-                            for p in crate::versions::PATCHLINES { option { key: "{p}", value: "{p}", selected: f.patchline == p, "{p}" } }
+                    div { class: "row bottom",
+                        label { class: "field", span { "Update channel" }
+                            select { class: "input", onchange: move |e| form.write().patchline = e.value(),
+                                for p in crate::versions::PATCHLINES { option { key: "{p}", value: "{p}", selected: f.patchline == p, "{p}" } }
+                            }
                         }
+                        Check { label: "Restart after a crash", checked: f.auto_restart, onchange: move |v| form.write().auto_restart = v }
                     }
-                }
-                Check { label: "Restart automatically after a crash", checked: f.auto_restart, onchange: move |v| form.write().auto_restart = v }
-                p { class: "muted small", "Save also keeps the launch options next to this." }
-                div { class: "row",
-                    button { class: "btn primary",
-                        onclick: move |_| {
-                            let mut f = form();
-                            let r = (|| {
-                                f.name = instance::validate_name(&f.name)?;
-                                if f.port == 0 { anyhow::bail!("pick a port between 1 and 65535"); }
-                                if f.min_memory_mb > f.max_memory_mb { f.min_memory_mb = f.max_memory_mb; }
-                                s1.update_instance(&i1, |i| {
-                                    i.name = f.name.clone(); i.port = f.port; i.min_memory_mb = f.min_memory_mb; i.max_memory_mb = f.max_memory_mb;
-                                    i.patchline = f.patchline.clone(); i.offline_auth = f.offline_auth; i.use_aot = f.use_aot;
-                                    i.disable_sentry = f.disable_sentry; i.auto_restart = f.auto_restart; i.auto_tune = f.auto_tune; i.jvm_args = f.jvm_args.clone(); i.server_args = f.server_args.clone();
-                                    i.java_path = f.java_path.trim().to_string();
-                                })
-                            })();
-                            toast.result(r, if running { "Saved - restart the server to apply" } else { "Saved" });
-                        },
-                        "Save"
-                    }
-                    if desktop { button { class: "btn ghost", onclick: move |_| { let _ = open::that_detached(&dir); }, Icon { name: "folder" } "Open server folder" } }
+                } else {
+                    Check { label: "Restart automatically after a crash", checked: f.auto_restart, onchange: move |v| form.write().auto_restart = v }
                 }
             }
             div { class: "panel glass form",
                 h3 { "Launch options" }
-                if hytale {
-                    Check { label: "Offline auth mode (--auth-mode offline, for LAN tests)", checked: f.offline_auth, onchange: move |v| form.write().offline_auth = v }
-                    Check { label: "Use the AOT cache for faster starts (HytaleServer.aot)", checked: f.use_aot, onchange: move |v| form.write().use_aot = v }
-                    Check { label: "Disable Sentry crash reports (--disable-sentry, for mod development)", checked: f.disable_sentry, onchange: move |v| form.write().disable_sentry = v }
+                div { class: "checks2",
+                    if hytale {
+                        Check { label: "Offline auth mode (LAN tests)", checked: f.offline_auth, onchange: move |v| form.write().offline_auth = v }
+                        Check { label: "AOT cache for faster starts", checked: f.use_aot, onchange: move |v| form.write().use_aot = v }
+                        Check { label: "No Sentry crash reports", checked: f.disable_sentry, onchange: move |v| form.write().disable_sentry = v }
+                    }
+                    Check { label: "Tune Java to this computer", checked: f.auto_tune, onchange: move |v| form.write().auto_tune = v }
                 }
-                Check { label: "Tune Java to this computer (garbage collector, fixed heap)", checked: f.auto_tune, onchange: move |v| form.write().auto_tune = v }
                 if f.auto_tune {
                     small { class: "field-note", "{tuning_note}" }
                 }
@@ -763,34 +755,57 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                     input { class: "input mono", placeholder: "{java_hint}", value: "{f.java_path}", oninput: move |e| form.write().java_path = e.value() }
                 }
             }
-            div { class: "col",
-                if !hytale { super::minecraft::McSoftware { id: id.clone(), tick } }
-                if hytale { div { class: "panel glass",
-                    h3 { "Server version" }
-                    p { class: "muted small", "Switch to any version in the cache (newer or older). A backup is made first; a running server is restarted." }
-                    div { class: "row",
-                        select { class: "input grow", onchange: move |e| new_version.set(e.value()),
-                            for v in versions {
-                                option { key: "{v.version}", value: "{v.version}", selected: v.version == new_version(), "{v.version} ({v.patchline})" }
-                            }
-                        }
-                        button { class: "btn", disabled: new_version() == inst.version,
-                            onclick: move |_| toast.result(actions::change_version(&s2, &i2, &new_version()), "Switching version - progress above"),
-                            "Switch"
+        }
+        div { class: "panel glass save-bar",
+            p { class: "muted small grow", if running { "Changes apply at the next start." } else { "Saves the server and launch options." } }
+            if desktop { button { class: "btn ghost", onclick: move |_| { let _ = open::that_detached(&dir); }, Icon { name: "folder" } "Open server folder" } }
+            button { class: "btn primary",
+                onclick: move |_| {
+                    let mut f = form();
+                    let r = (|| {
+                        f.name = instance::validate_name(&f.name)?;
+                        if f.port == 0 { anyhow::bail!("pick a port between 1 and 65535"); }
+                        if f.min_memory_mb > f.max_memory_mb { f.min_memory_mb = f.max_memory_mb; }
+                        s1.update_instance(&i1, |i| {
+                            i.name = f.name.clone(); i.port = f.port; i.min_memory_mb = f.min_memory_mb; i.max_memory_mb = f.max_memory_mb;
+                            i.patchline = f.patchline.clone(); i.offline_auth = f.offline_auth; i.use_aot = f.use_aot;
+                            i.disable_sentry = f.disable_sentry; i.auto_restart = f.auto_restart; i.auto_tune = f.auto_tune; i.jvm_args = f.jvm_args.clone(); i.server_args = f.server_args.clone();
+                            i.java_path = f.java_path.trim().to_string();
+                        })
+                    })();
+                    toast.result(r, if running { "Saved - restart the server to apply" } else { "Saved" });
+                },
+                "Save changes"
+            }
+        }
+        if !hytale { div { class: "section-gap", super::minecraft::McSoftware { id: id.clone(), tick } } }
+        if hytale { div { class: "panel glass form section-gap",
+            h3 { "Server version" }
+            p { class: "muted small", "Switch to another version in the cache, newer or older. A backup is made first; a running server is restarted." }
+            div { class: "field",
+                div { class: "row nowrap",
+                    select { class: "input grow", onchange: move |e| new_version.set(e.value()),
+                        for v in versions {
+                            option { key: "{v.version}", value: "{v.version}", selected: v.version == new_version(), "{v.version} ({v.patchline})" }
                         }
                     }
-                } }
-                div { class: "panel glass danger-zone",
-                    h3 { "Delete instance" }
-                    p { class: "muted small", "Deletes the server folder: worlds, mods and configs. Backups are kept unless you tick the box." }
-                    Check { label: "Also delete its backups", checked: del_backups(), onchange: move |v| del_backups.set(v) }
-                    ConfirmButton { label: "Delete instance", confirm: "Delete everything of this instance?", class: "danger", disabled: running,
-                        onconfirm: move |_| match instance::delete(&s3, &i3, del_backups()) {
-                            Ok(()) => { toast.ok("Instance deleted"); nav.set(Page::Dashboard); }
-                            Err(e) => toast.err(format!("{e:#}")),
-                        }
+                    button { class: "btn", disabled: new_version() == inst.version,
+                        onclick: move |_| toast.result(actions::change_version(&s2, &i2, &new_version()), "Switching version - progress above"),
+                        "Switch"
                     }
-                    if running { p { class: "muted small", "Stop the server first." } }
+                }
+            }
+        } }
+        div { class: "panel glass danger-zone danger-bar",
+            div { class: "grow",
+                h3 { "Delete instance" }
+                p { class: "muted small", if running { "Stop the server first. " } "Deletes worlds, mods and configs. Backups stay unless you tick the box." }
+            }
+            Check { label: "Also delete its backups", checked: del_backups(), onchange: move |v| del_backups.set(v) }
+            ConfirmButton { label: "Delete instance", confirm: "Delete everything of this instance?", class: "danger", disabled: running,
+                onconfirm: move |_| match instance::delete(&s3, &i3, del_backups()) {
+                    Ok(()) => { toast.ok("Instance deleted"); nav.set(Page::Dashboard); }
+                    Err(e) => toast.err(format!("{e:#}")),
                 }
             }
         }

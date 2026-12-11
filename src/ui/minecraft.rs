@@ -287,7 +287,7 @@ pub fn McSoftware(id: String, tick: u64) -> Element {
     rsx! {
         div { class: "panel glass",
             h3 { "Server software" }
-            div { class: "kv",
+            div { class: "kv spaced",
                 span { "Installed" } b { if installed { "{current}" } else { "not yet" } }
                 span { "Java" } b { if inst.java_major > 0 { "Java {inst.java_major}" } else { "—" } }
             }

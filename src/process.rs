@@ -102,21 +102,26 @@ impl Machine {
 pub fn jvm_options(inst: &InstanceConfig, m: Machine, java_major: u32) -> Vec<String> {
     let mut a = Vec::new();
     let user = split_args(&inst.jvm_args);
+    // tuned: "Max RAM" is the whole server; the heap leaves room for Java's own memory beside it
+    let (heap, direct) = if inst.auto_tune && inst.max_memory_mb > 0 { crate::sizing::heap_in_budget(inst.max_memory_mb) } else { (inst.max_memory_mb, 0) };
     // a tight machine keeps the growing heap: committing it all up front would push it into swap
-    let pin = inst.auto_tune && inst.max_memory_mb > 0 && m.roomy;
+    let pin = inst.auto_tune && heap > 0 && m.roomy;
     if pin {
         // a heap that never grows or shrinks: no resizing collections in the middle of a game
-        a.push(format!("-Xms{}M", inst.max_memory_mb));
+        a.push(format!("-Xms{heap}M"));
     } else if inst.min_memory_mb > 0 {
-        a.push(format!("-Xms{}M", inst.min_memory_mb.min(inst.max_memory_mb.max(inst.min_memory_mb))));
+        a.push(format!("-Xms{}M", inst.min_memory_mb.min(heap.max(1))));
     }
-    if inst.max_memory_mb > 0 {
-        a.push(format!("-Xmx{}M", inst.max_memory_mb));
+    if heap > 0 {
+        a.push(format!("-Xmx{heap}M"));
     }
     if inst.auto_tune {
-        let mut tuned = crate::sizing::tuned_jvm_flags(inst.game, m.cores, inst.max_memory_mb, java_major, &user);
+        let mut tuned = crate::sizing::tuned_jvm_flags(inst.game, m.cores, heap, java_major, &user);
         if !pin {
             tuned.retain(|f| f != "-XX:+AlwaysPreTouch");
+        }
+        if direct > 0 && !user.iter().any(|u| u.starts_with("-XX:MaxDirectMemorySize")) {
+            tuned.push(format!("-XX:MaxDirectMemorySize={direct}M"));
         }
         a.extend(tuned);
     }
@@ -293,6 +298,12 @@ async fn start_claimed(state: &Shared, id: &str, inst: &InstanceConfig) -> Resul
 
     let mut cmd = std::process::Command::new(&java);
     cmd.envs(env.iter().map(|(k, v)| (*k, v.as_str())));
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
+        // glibc gives every busy thread its own malloc arena (8 per core): a JVM's native memory then
+        // swells by hundreds of MB that are never handed back. Two arenas are plenty for a game server.
+        cmd.env("MALLOC_ARENA_MAX", "2");
+    }
     cmd.args(&args).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     no_window(&mut cmd);
     #[cfg(target_os = "linux")]
@@ -791,16 +802,18 @@ mod tests {
         assert!(a.contains(&"-Dname=a b".to_string()));
         let no_aot = server_args(&inst, std::path::Path::new("A.zip"), false, m);
         assert!(!no_aot.iter().any(|x| x.contains("AOTCache")));
-        // tuned: pinned heap, the tuning, then the user's own options (their collector choice wins)
+        // tuned: "Max RAM" 6 GB is the whole server: 5.25 GB pinned heap + capped direct buffers, the
+        // tuning, then the user's own options (their collector choice wins)
         inst.auto_tune = true;
         let s = server_args(&inst, std::path::Path::new("A.zip"), true, m).join(" ");
-        assert!(s.starts_with("-Xms6144M -Xmx6144M -XX:AOTCache=HytaleServer.aot -XX:+DisableExplicitGC"), "{s}");
+        assert!(s.starts_with("-Xms5376M -Xmx5376M -XX:AOTCache=HytaleServer.aot -XX:+DisableExplicitGC"), "{s}");
+        assert!(s.contains("-XX:MaxDirectMemorySize=384M"), "{s}");
         inst.jvm_args.clear();
         let s = server_args(&inst, std::path::Path::new("A.zip"), true, Machine { cores: 2, roomy: true }).join(" ");
         assert!(s.contains("-XX:+UseG1GC -XX:+ParallelRefProcEnabled") && s.contains("-XX:ConcGCThreads=1 -XX:+AlwaysPreTouch"), "{s}");
         // short on RAM: the heap may grow as before, nothing is committed up front
         let s = server_args(&inst, std::path::Path::new("A.zip"), true, Machine { cores: 2, roomy: false }).join(" ");
-        assert!(s.starts_with("-Xms2048M -Xmx6144M") && !s.contains("AlwaysPreTouch"), "{s}");
+        assert!(s.starts_with("-Xms2048M -Xmx5376M") && !s.contains("AlwaysPreTouch"), "{s}");
     }
 
     #[test]

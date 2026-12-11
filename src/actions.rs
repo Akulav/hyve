@@ -28,6 +28,9 @@ pub fn update_instance(state: &Shared, id: &str) -> Result<String> {
                 return Ok(format!("{} is already up to date ({})", inst.name, instance::software_label(&inst)));
             }
             reinstall_minecraft(&st, &task, &id, &game, inst.loader, &lv, true).await?;
+            if game != inst.version {
+                forget_old_minecraft_jar(&st, &task, &inst.version);
+            }
             Ok(format!("{} updated to {}", inst.name, st.instance(&id).map(|i| instance::software_label(&i)).unwrap_or_default()))
         }));
     }
@@ -38,8 +41,34 @@ pub fn update_instance(state: &Shared, id: &str) -> Result<String> {
             return Ok(format!("{} is already on the latest {} ({latest})", inst.name, inst.patchline));
         }
         switch_version(&st, &task, &id, &latest, true).await?;
+        forget_old_version(&st, &task, &inst.version);
         Ok(format!("{} updated: {} → {latest}", inst.name, inst.version))
     }))
+}
+
+/// After an update: the version the instance left is deleted from the cache unless another instance
+/// still uses it (a Hytale version is several GB, mostly Assets.zip). Switching versions by hand keeps them.
+fn forget_old_version(st: &Shared, task: &str, old: &str) {
+    if old.is_empty() || st.instances.read().iter().any(|i| i.game == Game::Hytale && i.version == old) {
+        return;
+    }
+    match versions::delete(st, old) {
+        Ok(()) => st.task_log(task, format!("Deleted the old version {old} from the cache")),
+        Err(e) => st.task_log(task, format!("Could not delete the old version {old}: {e}")),
+    }
+}
+
+/// Same for Minecraft: Mojang's server jar of the game version left behind, if nobody uses it any more.
+fn forget_old_minecraft_jar(st: &Shared, task: &str, old: &str) {
+    if old.is_empty() || st.instances.read().iter().any(|i| i.game == Game::Minecraft && i.version == old) {
+        return;
+    }
+    if minecraft::cached_jars(st).iter().any(|(v, _)| v == old) {
+        match minecraft::delete_cached_jar(st, old) {
+            Ok(()) => st.task_log(task, format!("Deleted the old Minecraft {old} server jar from the cache")),
+            Err(e) => st.task_log(task, format!("Could not delete the old Minecraft {old} server jar: {e}")),
+        }
+    }
 }
 
 /// Puts `version` into the instance (backup first, stop / restart around it).
@@ -197,13 +226,6 @@ pub fn download_version(state: &Shared, patchline: &str) -> String {
     spawn_task(state, format!("Download latest {p} server"), None, move |st, task| async move {
         let v = versions::download_latest(&st, &task, &p).await?;
         Ok(format!("Version {v} is ready"))
-    })
-}
-
-pub fn import_launcher(state: &Shared, patchline: String, folder: std::path::PathBuf) -> String {
-    spawn_task(state, format!("Import {patchline} server from the Hytale launcher"), None, move |st, task| async move {
-        let v = versions::install_folder(&st, &task, &folder, None, &patchline, "launcher", false).await?;
-        Ok(format!("Version {v} imported"))
     })
 }
 

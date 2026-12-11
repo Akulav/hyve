@@ -77,14 +77,15 @@ src/
   minecraft.rs  Minecraft: catalog (Mojang/Fabric/Quilt/Forge/NeoForge metadata), install per loader, launch args (run.sh/run.bat parsing), worlds, backup items, EULA
   mcprops.rs    server.properties read/write in place (Java escapes) + the editor's field schema
   instance.rs   create/delete, version files copy, worlds (seed configs), mods
-  versions.rs   version cache, Hytale Downloader CLI, launcher import, zip/folder import
+  versions.rs   version cache, Hytale Downloader CLI, zip/folder import (the launcher import was removed in 0.13.5)
   backup.rs     world + mods zips, restore (safety backup first; replaces only the zip's top-level items), import
                 (layout detection; uploads arrive in 16 MiB pieces at /api/instances/{id}/backups/import)
-  actions.rs    background tasks: 1-click update, version switch, backup/restore, downloads, Java install
+  actions.rs    background tasks: 1-click update (deletes the cached version it leaves if unused), version switch, backup/restore, downloads, Java install
   java.rs       Java detection (setting, managed copies, JAVA_HOME, PATH, then vendor/package-manager folders; `java -version` cached per file), Temurin install (Adoptium API)
   sizing.rs     RAM-aware default heap, over-commit warning, GC auto-tuning (`tuned_jvm_flags`: tuned G1, or generational
                 ZGC on Java 21+ / 8+ cores / 6+ GB Minecraft heaps; Hytale stays G1 for its AOT cache; the user's JVM
-                options win; `-Xms`=`-Xmx` + AlwaysPreTouch only when heap + JVM overhead fit, `heap_fits`; RAM =
+                options win; tuned: Max RAM = whole budget, `heap_in_budget` keeps 1/8 (512 MB-1.5 GB) for the JVM +
+                MaxDirectMemorySize, Linux servers get MALLOC_ARENA_MAX=2; `-Xms`=`-Xmx` + AlwaysPreTouch only when heap + JVM overhead fit, `heap_fits`; RAM =
                 min(machine, cgroup/container limit) via `memory::usable_ram_mb`)
   account.rs    Hytale account: device-code sign-in once (client hytale-server), refresh-token rotation (saved
                 under a lock), game session per server start → HYTALE_SERVER_SESSION/IDENTITY_TOKEN + --owner-uuid

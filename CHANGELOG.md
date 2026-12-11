@@ -5,6 +5,23 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-12
+### Changed
+- **"Max RAM" is now the whole server's memory** (with *Tune Java to this computer*, on by default): an "8 GB"
+  server used about 9.6 GB, because Java needs memory beside its heap (class data, compiled code, threads, the
+  collector's tables, network buffers). Hyve now keeps an eighth of Max RAM (512 MB - 1.5 GB) for Java itself and
+  gives the heap the rest (8 GB → 7 GB heap), caps Java's direct / network buffers (which otherwise may grow as
+  large as the heap), and on Linux limits glibc's malloc arenas for the server (`MALLOC_ARENA_MAX=2`), which stops
+  native memory from swelling. The settings show the split. With tuning off, Max RAM stays the heap as before.
+- **Updating a server no longer keeps the old version on disk**: after a 1-click update, the Hytale version it
+  left (several GB, mostly Assets.zip) is deleted from the cache unless another instance uses it; for Minecraft,
+  Mojang's old server jar. Switching versions by hand keeps them, so you can go back.
+- **Server settings rearranged**: Server and Launch options side by side at the same height, one Save bar under
+  them, then the server version / software, then a slim Delete bar - no stretched, half-empty panels.
+
+### Removed
+- **Import from the Hytale launcher** (Server versions): use the official downloader, or import a zip / folder.
+
 ## [0.13.4] - 2026-12-09
 ### Fixed
 - **Heap sizing now respects a container's or service's memory limit** (LXC / Docker / systemd `MemoryMax`,

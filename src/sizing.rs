@@ -56,6 +56,22 @@ pub fn heap_fits(total_mb: u64, committed_mb: u64, heap_mb: u64) -> bool {
     total_mb > 0 && committed_mb + heap_mb + heap_mb / 8 + 512 <= total_mb.saturating_sub(os_reserve_mb(total_mb))
 }
 
+/// Java uses memory beside the heap: class metadata, compiled code, threads, the collector's tables and
+/// network buffers - easily 15-20 % more, so an "8 GB" server used to take 9-10 GB. With tuning on,
+/// "Max RAM" is the whole server's budget: this much of it is kept for Java itself (an eighth, between
+/// 512 MB and 1.5 GB) and the heap gets the rest.
+pub fn java_overhead_mb(budget_mb: u32) -> u32 {
+    (budget_mb / 8).clamp(512, 1536)
+}
+
+/// (heap, cap for direct / network buffers) in MB for a server whose whole budget is `budget_mb`.
+/// Without a cap, Java lets direct buffers grow as large as the heap.
+pub fn heap_in_budget(budget_mb: u32) -> (u32, u32) {
+    let overhead = java_overhead_mb(budget_mb);
+    let heap = budget_mb.saturating_sub(overhead).max(budget_mb / 2).max(256);
+    (heap, (overhead / 2).max(256))
+}
+
 /// Max heap of the servers that are running now, other than `except`.
 pub fn committed_heap_mb(state: &Shared, except: Option<&str>) -> u64 {
     let running: Vec<String> = state.runtimes.read().iter().filter(|(_, r)| r.status.is_active()).map(|(id, _)| id.clone()).collect();
@@ -190,6 +206,14 @@ pub fn cores() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_java_inside_its_budget() {
+        assert_eq!(heap_in_budget(8192), (7168, 512));
+        assert_eq!(heap_in_budget(4096), (3584, 256));
+        assert_eq!(heap_in_budget(16384), (14848, 768));
+        assert_eq!(heap_in_budget(1024), (512, 256));
+    }
 
     #[test]
     fn commits_the_heap_only_when_it_fits() {

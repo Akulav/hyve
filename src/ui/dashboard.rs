@@ -127,7 +127,7 @@ fn GetStarted(nav: Signal<Page>, java_ok: bool, java_error: String, has_versions
                 div { class: step(has_versions, java_ok),
                     div { class: "step-num", if has_versions { "✓" } else { "2" } }
                     b { "Server files" }
-                    p { class: "muted small", if has_versions { "A Hytale server version is in the cache." } else { "Download them with the official Hytale downloader, or import them from your launcher." } }
+                    p { class: "muted small", if has_versions { "A Hytale server version is in the cache." } else { "Download them with the official Hytale downloader, or import a server zip." } }
                     if !has_versions {
                         button { class: "btn sm", onclick: move |_| nav.set(Page::Versions), "Get server files" }
                     }

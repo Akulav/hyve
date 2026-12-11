@@ -5,7 +5,6 @@
 //! Versions come from:
 //! - the official **Hytale Downloader CLI** (`downloader.hytale.com/hytale-downloader.zip`, Windows & Linux):
 //!   latest `release` or `pre-release`; the first run asks for a Hytale login (device code in the task log);
-//! - the **Hytale launcher's own files** on this computer (`…/Hytale/install/<patchline>/package/game/latest`);
 //! - a **zip or folder** you point at (e.g. copied from another machine).
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -23,7 +22,7 @@ pub const PATCHLINES: [&str; 2] = ["release", "pre-release"];
 pub struct VersionInfo {
     pub version: String,
     pub patchline: String,
-    /// "downloader", "launcher", "import"
+    /// "downloader", "import" (older caches may say "launcher")
     pub source: String,
     pub added_at: i64,
     #[serde(skip)]
@@ -95,7 +94,8 @@ pub fn jar_version(jar: &Path) -> Option<String> {
     fallback
 }
 
-/// Locates `HytaleServer.jar` and `Assets.zip` in an extracted download / launcher folder.
+/// Locates `HytaleServer.jar` and `Assets.zip` in an extracted download or an imported folder (also the
+/// game's own `package/game/latest` layout).
 /// Returns (folder that contains the jar, Assets.zip).
 pub fn locate_payload(root: &Path) -> Option<(PathBuf, PathBuf)> {
     let files = crate::archive::walk_files(root);
@@ -378,7 +378,7 @@ pub async fn install_zip(state: &Shared, task: &str, zip: &Path, known_version: 
     result
 }
 
-/// Caches the server found in `folder` (a launcher install or an extracted download).
+/// Caches the server found in `folder` (an extracted download or an imported folder).
 pub async fn install_folder(state: &Shared, task: &str, folder: &Path, known_version: Option<String>, patchline: &str, source: &str, move_files: bool) -> Result<String> {
     let (server_dir, assets) = locate_payload(folder).ok_or_else(|| anyhow!("no HytaleServer.jar + Assets.zip found in {}", folder.display()))?;
     let version = known_version
@@ -390,31 +390,6 @@ pub async fn install_folder(state: &Shared, task: &str, folder: &Path, known_ver
     tokio::task::spawn_blocking(move || adopt_payload(&st, &t, &server_dir, &assets, &v, &p, &s, move_files)).await??;
     state.notify();
     Ok(version)
-}
-
-/// Hytale launcher installs on this computer: (patchline, folder).
-pub fn launcher_installs() -> Vec<(String, PathBuf)> {
-    let mut bases = Vec::new();
-    if cfg!(windows) {
-        if let Some(d) = dirs::config_dir() {
-            bases.push(d.join("Hytale")); // %APPDATA%\Hytale
-        }
-    } else {
-        let xdg = std::env::var("XDG_DATA_HOME").map(PathBuf::from).ok().or_else(dirs::data_dir);
-        if let Some(d) = xdg {
-            bases.push(d.join("Hytale"));
-        }
-    }
-    let mut out = Vec::new();
-    for base in bases {
-        for p in PATCHLINES {
-            let dir = base.join("install").join(p).join("package").join("game").join("latest");
-            if dir.join("Server").join("HytaleServer.jar").is_file() && dir.join("Assets.zip").is_file() {
-                out.push((p.to_string(), dir));
-            }
-        }
-    }
-    out
 }
 
 /// Deletes a cached version (refused while an instance uses it).

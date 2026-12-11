@@ -64,7 +64,7 @@ fn HytaleForm(nav: Signal<Page>, tick: u64) -> Element {
         if no_versions {
             Banner { kind: "info", icon: "download",
                 b { "No Hytale server version in the cache yet. " }
-                "Download one (or import it from your Hytale launcher) first."
+                "Download one (or import a server zip) first."
                 div { class: "banner-actions", button { class: "btn sm primary", onclick: move |_| nav.set(Page::Versions), "Server versions" } }
             }
         }

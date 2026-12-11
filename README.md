@@ -43,7 +43,7 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 <td width="50%" valign="top">
 
 ### 🎮 Servers
-- **Hytale** (official files via Hypixel's downloader or your launcher) and **Minecraft Java**: vanilla,
+- **Hytale** (official files via Hypixel's downloader, or a server zip you import) and **Minecraft Java**: vanilla,
   **Fabric, Quilt, Forge, NeoForge**.
 - Any number of isolated instances: own folder, version, port, RAM, worlds with seeds, mods, operators.
 - Live console with commands, sign-in helper and a `server.properties` editor.

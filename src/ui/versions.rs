@@ -1,4 +1,4 @@
-//! Server versions: download with the official Hytale downloader, import from the launcher or a path,
+//! Server versions: download with the official Hytale downloader, import a zip or folder,
 //! and the local cache.
 
 use dioxus::prelude::*;
@@ -14,7 +14,6 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
     let _ = tick;
     let mut path = use_signal(String::new);
     let list = versions::list(&state);
-    let launcher = versions::launcher_installs();
     let instances = state.instances.read().clone();
     let tasks: Vec<_> = state.tasks.read().iter().filter(|t| t.instance.is_none() && (t.status == TaskStatus::Running || crate::state::now_ms() - t.ended_at.unwrap_or(0) < 120_000)).cloned().collect();
     let (s1, s2, s3, s4) = (state.clone(), state.clone(), state.clone(), state.clone());
@@ -23,9 +22,9 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
 
     rsx! {
         div { class: "page",
-            PageHeader { title: "Server versions", subtitle: "Hytale server builds cached on this machine. Every instance picks one; updating is one click." }
+            PageHeader { title: "Server versions", subtitle: "Hytale server builds cached on this machine. Every instance picks one; updating is one click and removes the version it leaves if nothing else uses it." }
             for t in tasks { TaskCard { key: "{t.id}", task: t, expanded: true } }
-            div { class: "grid3",
+            div { class: "grid2",
                 div { class: "panel glass source",
                     div { class: "source-icon", Icon { name: "download" } }
                     h3 { "Official downloader" }
@@ -49,28 +48,6 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
                     div { class: "source-actions",
                         button { class: "btn primary", onclick: move |_| { actions::download_version(&s1, "release"); toast.ok("Download started"); }, "Latest release" }
                         button { class: "btn", onclick: move |_| { actions::download_version(&s2, "pre-release"); toast.ok("Download started"); }, "Pre-release" }
-                    }
-                }
-                div { class: "panel glass source",
-                    div { class: "source-icon", Icon { name: "server" } }
-                    h3 { "Hytale launcher" }
-                    p { class: "muted small", "Copies the server and Assets.zip from the game installed on this computer." }
-                    div { class: "source-body",
-                        if launcher.is_empty() { p { class: "muted small", "No Hytale launcher install found here." } }
-                    }
-                    div { class: "source-actions",
-                        for (patchline, folder) in launcher {
-                            {
-                                let st = state.clone();
-                                let (p2, f2) = (patchline.clone(), folder.clone());
-                                rsx! {
-                                    button { key: "{patchline}", class: "btn", title: "{folder.display()}",
-                                        onclick: move |_| { actions::import_launcher(&st, p2.clone(), f2.clone()); toast.ok("Import started"); },
-                                        "Import {patchline}"
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
                 div { class: "panel glass source",
