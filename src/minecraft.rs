@@ -743,7 +743,15 @@ pub async fn install(state: &Shared, task: &str, id: &str, game: &str, loader: L
     }
     .await;
     let _ = std::fs::remove_dir_all(&tmp);
-    let launch = result?;
+    let launch = match result {
+        Ok(l) => l,
+        Err(e) => {
+            // the old software was removed above: say "not installed" (Install again) instead of
+            // keeping a start command for files that are gone
+            let _ = state.update_instance(id, |i| i.launch.clear());
+            return Err(e);
+        }
+    };
     state.task_log(task, format!("Start command: java … {} nogui", launch.join(" ")));
     let (g, lv) = (game.to_string(), loader_version.clone());
     state.update_instance(id, |i| {

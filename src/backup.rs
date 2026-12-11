@@ -81,18 +81,10 @@ pub async fn create(state: &Shared, id: &str, label: &str) -> Result<String> {
     let base = state.paths.server_dir(id);
     let z2 = zip.clone();
     let items = data_items(state, id);
-    // written under a temporary name: a backup that fails half way never shows up in the list
+    // zip_paths writes under a temporary name: a backup that fails half way never shows up in the list
     let count = tokio::task::spawn_blocking(move || {
         let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-        let part = z2.with_extension("zip.part");
-        let r = crate::archive::zip_paths(&base, &refs, &part).and_then(|n| {
-            std::fs::rename(&part, &z2)?;
-            Ok(n)
-        });
-        if r.is_err() {
-            let _ = std::fs::remove_file(&part);
-        }
-        r
+        crate::archive::zip_paths(&base, &refs, &z2)
     })
     .await??;
     state.notify();
@@ -239,7 +231,8 @@ pub fn find_layout(dir: &Path, game: Game, level_name: &str) -> Option<Layout> {
 pub async fn import(state: &Shared, id: &str, upload: PathBuf, original_name: &str) -> Result<String> {
     let inst = state.instance(id).ok_or_else(|| anyhow!("instance not found"))?;
     let level_name = match inst.game {
-        Game::Minecraft => crate::minecraft::load_properties(state, id).get("level-name").filter(|s| !s.trim().is_empty()).unwrap_or("world").to_string(),
+        // a folder name only (server.properties is editable: never a path like `../x`)
+        Game::Minecraft => crate::minecraft::load_properties(state, id).get("level-name").and_then(|n| crate::instance::validate_world_name(n).ok()).unwrap_or_else(|| "world".into()),
         Game::Hytale => String::new(),
     };
     let work = state.paths.tmp.join(format!("import-{}", crate::state::new_id()));

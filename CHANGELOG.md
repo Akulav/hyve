@@ -5,6 +5,40 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+Hyve 1.0: a clean-up, speed and hardening pass.
+
+### Fixed
+- **Settings could be corrupted by two saves at once** (say, Save in the panel while a task updated the same
+  server): both wrote the same temporary file. Saves now happen one at a time, the newest state always wins, and
+  each file is flushed to disk before it replaces the old one (no empty file after a power cut).
+- **Two Hyve copies on one data folder** (a second double-click, a restart while the old one was stopping) both
+  wrote the settings and could start the same servers twice. A data-folder lock now refuses the second copy; right
+  after an update the new version waits up to 90 s for the old one to finish stopping its servers.
+- **A failed Minecraft install / update left a start command for files it had removed**: the server now shows as
+  not installed, with Install ready.
+- **Leftovers of an interrupted run** (half-done downloads and extractions, several GB) were never removed: the
+  temporary folder is cleared at start.
+- An imported backup used `level-name` from server.properties as a folder name unchecked; it must now be a plain
+  world name. A world seed could, very rarely, overflow.
+
+### Changed
+- **Backups use far less CPU**: fast compression, and files that are compressed already (Minecraft region files,
+  jars, images, sounds) are stored as they are instead of being compressed again - kinder to a weak CPU running a
+  server at the same time.
+- **No idle network use**: the public address is looked up once at start, then only while a panel is open.
+- Requests to outside services (catalogs, Hytale account, update check) give up after 60 s without data instead
+  of possibly hanging a task forever.
+- Hyve's own log is rotated while it runs (5 MB, one old copy kept), not only at start.
+- Less work per console line and per asset request.
+
+### Security
+- **DNS rebinding**: a foreign web page whose name points at 127.0.0.1 no longer gets the "this computer" exemption
+  from the wrong-password lockout.
+- Setup codes use evenly distributed random characters (they used to include fixed UUID bits).
+- Very long passwords are refused before the (deliberately slow) password check.
+- File names with a drive (`C:name`) are refused for mods and backups (on Windows that would be a path).
+
 ## [0.14.0] - 2026-12-12
 ### Changed
 - **"Max RAM" is now the whole server's memory** (with *Tune Java to this computer*, on by default): an "8 GB"

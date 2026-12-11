@@ -65,8 +65,10 @@ The owner wants every change set to ship as a release. For **every** change (fea
 ## Layout
 ```
 src/
-  main.rs       CLI (--headless/--desktop/--port/--host/--data-dir/--print-url), mode detection, log file, start-up, headless banner
+  main.rs       CLI (--headless/--desktop/--port/--host/--data-dir/--print-url), mode detection, log file (rotated at 5 MB),
+                start-up (data-folder lock `hyve.lock`: one Hyve per data folder, 90 s wait after an update; clears data/tmp), headless banner
   state.rs      AppState (Paths, Settings, InstanceConfig registry, per-instance Runtime, tasks, host stats), JSON persistence
+                (one save at a time under `SAVES`, snapshot taken under the lock: `save_snapshot`; fsync before rename)
   web.rs        axum router: sign-in pages, session auth, LiveView WebSocket, assets, mod uploads, /api/status
   auth.rs       panel password (Argon2), setup code, cookie sessions, --reset-password
   desktop.rs    tao + wry window on http://127.0.0.1:<port> (Windows only); close = stop servers + quit

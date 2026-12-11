@@ -24,23 +24,31 @@ pub fn parse_public_ip(text: &str) -> Option<String> {
     (!private).then(|| ip.to_string())
 }
 
+/// Looks the public address up once at start, then every 30 minutes - but only while a panel is open
+/// (the Connect panel is the only place it's shown): an idle Hyve makes no requests for it.
 pub fn spawn_public_ip(state: Shared) {
+    const EVERY: Duration = Duration::from_secs(30 * 60);
     let st = state.clone();
     state.rt.spawn(async move {
+        let mut last: Option<std::time::Instant> = None;
         loop {
             if st.is_quitting() {
                 break;
             }
-            let found = async {
-                let text = st.http.get("https://api.ipify.org").timeout(Duration::from_secs(10)).send().await.ok()?.text().await.ok()?;
-                parse_public_ip(&text)
+            let due = last.is_none_or(|t| t.elapsed() >= EVERY) && (last.is_none() || st.watchers() > 0);
+            if due {
+                last = Some(std::time::Instant::now());
+                let found = async {
+                    let text = st.http.get("https://api.ipify.org").timeout(Duration::from_secs(10)).send().await.ok()?.text().await.ok()?;
+                    parse_public_ip(&text)
+                }
+                .await;
+                if found.is_some() && *st.public_ip.read() != found {
+                    *st.public_ip.write() = found;
+                    st.notify();
+                }
             }
-            .await;
-            if found.is_some() && *st.public_ip.read() != found {
-                *st.public_ip.write() = found;
-                st.notify();
-            }
-            tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+            tokio::time::sleep(Duration::from_secs(60)).await;
         }
     });
 }

@@ -73,7 +73,9 @@ fn skip_in_backup(path: &Path) -> bool {
 fn zip_into(base: &Path, items: &[&str], part: &Path) -> Result<usize> {
     let file = File::create(part)?;
     let mut zw = zip::ZipWriter::new(file);
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+    // fast compression: a backup often runs beside a live server, and on a small CPU the default level
+    // costs several times the time for a few percent of size
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(1)).large_file(true);
     let mut count = 0usize;
     for item in items {
         let path = base.join(item);
@@ -94,14 +96,21 @@ fn zip_into(base: &Path, items: &[&str], part: &Path) -> Result<usize> {
     Ok(count)
 }
 
+/// Files that are compressed already (Minecraft region files, jars, images, sounds): compressing them again
+/// only burns CPU, so they are stored as they are.
+fn already_compressed(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "mca" | "mcr" | "mcc" | "zip" | "jar" | "gz" | "zst" | "xz" | "bz2" | "7z" | "png" | "jpg" | "jpeg" | "ogg" | "mp3" | "webp")
+}
+
 fn add_file(zw: &mut zip::ZipWriter<File>, path: &Path, name: &str, opts: SimpleFileOptions) -> Result<()> {
+    let opts = if already_compressed(name) { opts.compression_method(zip::CompressionMethod::Stored).compression_level(None) } else { opts };
     zw.start_file(name, opts)?;
     let mut f = File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
     std::io::copy(&mut f, zw)?;
     Ok(())
 }
 
-/// All files below `dir` (no symlink following).
 /// Linux: tells the kernel it may forget the cached contents of the files below `dir` (64 KB and up).
 /// systemd counts a service's file cache as its memory, so after a server ran (it read the 3.3 GB
 /// Assets.zip, jars and worlds) or a backup / download, Hyve would look like it uses gigabytes while
@@ -129,6 +138,7 @@ pub fn release_file_cache(dir: &Path) -> (usize, u64) {
     (files, bytes)
 }
 
+/// All files below `dir` (no symlink following), sorted.
 pub fn walk_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -203,9 +213,10 @@ pub fn copy_tree(src: &Path, dst: &Path, mut progress: impl FnMut(f32)) -> Resul
 /// A zip entry's text (e.g. `META-INF/MANIFEST.MF` inside a jar).
 pub fn read_entry(zip_path: &Path, name: &str) -> Option<String> {
     let mut archive = zip::ZipArchive::new(File::open(zip_path).ok()?).ok()?;
-    let mut entry = archive.by_name(name).ok()?;
+    let entry = archive.by_name(name).ok()?;
+    // a manifest is a few KB: never read a crafted giant entry into memory
     let mut s = String::new();
-    entry.read_to_string(&mut s).ok()?;
+    entry.take(1024 * 1024).read_to_string(&mut s).ok()?;
     Some(s)
 }
 

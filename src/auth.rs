@@ -50,8 +50,18 @@ pub fn same(a: &str, b: &str) -> bool {
 /// 8 characters without look-alikes (no 0/O, 1/I/L), shown as `ABCD-EFGH`.
 pub fn new_setup_code() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    let bytes = uuid::Uuid::new_v4().into_bytes();
-    let code: String = bytes.iter().take(8).map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect();
+    // random bytes only (a v4 UUID fixes the version / variant bits of bytes 6 and 8), and only values that
+    // map evenly onto the alphabet: every character is equally likely
+    let limit = (256 / ALPHABET.len() * ALPHABET.len()) as u8;
+    let mut code = String::with_capacity(8);
+    while code.len() < 8 {
+        let b = uuid::Uuid::new_v4().into_bytes();
+        for x in b.iter().enumerate().filter(|(i, _)| *i != 6 && *i != 8).map(|(_, x)| *x) {
+            if x < limit && code.len() < 8 {
+                code.push(ALPHABET[x as usize % ALPHABET.len()] as char);
+            }
+        }
+    }
     format!("{}-{}", &code[..4], &code[4..])
 }
 
@@ -141,8 +151,7 @@ pub fn load_sessions(root: &Path) -> Vec<Session> {
 }
 
 fn save_sessions(state: &AppState) -> Result<()> {
-    let list = state.sessions.read().clone();
-    write_json(&sessions_file(&state.paths.root), &list)
+    crate::state::save_snapshot(&sessions_file(&state.paths.root), || state.sessions.read().clone())
 }
 
 /// Starts a session; returns the cookie value (only its hash is kept).
@@ -211,7 +220,8 @@ pub fn reset_password_files(root: &Path) -> Result<String> {
 /// Spawns the Argon2 work on a blocking thread.
 pub async fn verify_async(state: &Shared, password: String) -> bool {
     let hash = state.settings.read().web_password.clone();
-    if hash.is_empty() {
+    // no password is that long (check_new_password): don't spend Argon2 time on a megabyte of junk
+    if hash.is_empty() || password.len() > 1024 {
         return false;
     }
     tokio::task::spawn_blocking(move || verify_password(&hash, &password)).await.unwrap_or(false)

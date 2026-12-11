@@ -568,6 +568,8 @@ impl AppState {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(20))
+            // a server that stops answering mid-response fails the request instead of hanging its task
+            .read_timeout(std::time::Duration::from_secs(60))
             .build()?;
         let (changes, _) = watch::channel(0u64);
         let state = Arc::new(Self {
@@ -611,13 +613,16 @@ impl AppState {
     }
 
     pub fn save_settings(&self) -> Result<()> {
+        // the snapshot is taken under the save lock: the last file written always holds the newest state
+        let _g = SAVES.lock();
         let s = self.settings.read().clone();
-        write_json(&self.paths.settings_file(), &s)
+        write_json_locked(&self.paths.settings_file(), &s)
     }
 
     pub fn save_instances(&self) -> Result<()> {
+        let _g = SAVES.lock();
         let list = self.instances.read().clone();
-        write_json(&self.paths.registry_file(), &list)
+        write_json_locked(&self.paths.registry_file(), &list)
     }
 
     pub fn instance(&self, id: &str) -> Option<InstanceConfig> {
@@ -810,7 +815,25 @@ pub fn load_or_keep<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
 }
 
 /// Writes atomically (temp file + rename) so a crash never leaves half a file.
+/// One JSON save at a time: two at once would write the same `.tmp` file together and could swap a mix of
+/// both in.
+static SAVES: parking_lot::Mutex<()> = parking_lot::const_mutex(());
+
+/// Writes `value` as JSON: to `<file>.tmp`, flushed to disk, then swapped in (never a half-written file,
+/// not even after a power cut).
 pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let _g = SAVES.lock();
+    write_json_locked(path, value)
+}
+
+/// `write_json` of a snapshot taken under the save lock (shared state saved from several threads: the
+/// newest snapshot is always the one that ends up in the file).
+pub fn save_snapshot<T: Serialize>(path: &Path, snapshot: impl FnOnce() -> T) -> Result<()> {
+    let _g = SAVES.lock();
+    write_json_locked(path, &snapshot())
+}
+
+fn write_json_locked<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -829,7 +852,8 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     let mut f = o.open(path)?;
-    f.write_all(bytes)
+    f.write_all(bytes)?;
+    f.sync_all()
 }
 
 pub fn human_bytes(bytes: u64) -> String {

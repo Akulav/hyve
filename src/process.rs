@@ -595,7 +595,8 @@ struct Follow {
 
 fn on_line(state: &Shared, id: &str, kind: LogKind, line: &str) {
     let mut events = classify(&patterns(state), line);
-    let (offline, game) = state.instance(id).map(|i| (i.offline_auth, i.game)).unwrap_or_default();
+    // called for every console line: read the two fields, don't clone the whole config
+    let (offline, game) = state.instances.read().iter().find(|i| i.id == id).map(|i| (i.offline_auth, i.game)).unwrap_or_default();
     if game == Game::Minecraft {
         // Hytale sign-in prompts don't exist there
         events.retain(|e| matches!(e, LineEvent::Joined(_) | LineEvent::Left(_) | LineEvent::Ready));

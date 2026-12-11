@@ -75,7 +75,7 @@ pub fn parse_seed(text: &str) -> Option<i64> {
 
 pub fn random_seed() -> i64 {
     let b = uuid::Uuid::new_v4().into_bytes();
-    i64::from_le_bytes(b[..8].try_into().unwrap()).abs() % 10_000_000_000_000
+    (u64::from_le_bytes(b[..8].try_into().unwrap_or_default()) % 10_000_000_000_000) as i64
 }
 
 /// First free game port from the game's default (5520 / 25565) that no other instance uses.
@@ -408,7 +408,9 @@ pub fn list_mods(state: &Shared, id: &str) -> Vec<ModInfo> {
 /// The last component of a path written with `/` or `\` - on every OS (a browser on Windows may send
 /// `C:\x\mod.jar` to a Linux server, where `\` is not a separator for `Path`).
 pub fn base_name(path: &str) -> &str {
-    path.trim().rsplit(['/', '\\']).next().unwrap_or_default()
+    let name = path.trim().rsplit(['/', '\\']).next().unwrap_or_default();
+    // `C:name` would be a drive-relative path on Windows (and `:` is no file-name character there)
+    if name.contains(':') { "" } else { name }
 }
 
 /// A safe file name for an uploaded mod (no folders, only .jar / .zip).
@@ -501,6 +503,7 @@ mod tests {
         assert_eq!(sanitize_mod_name("..\\..\\evil.jar").unwrap(), "evil.jar");
         assert_eq!(base_name("a/b\\c.zip"), "c.zip");
         assert_eq!(base_name(".."), "..");
+        assert_eq!(base_name("C:evil.jar"), "");
         assert!(sanitize_mod_name("readme.txt").is_err());
         assert!(sanitize_mod_name(".jar").is_err());
     }

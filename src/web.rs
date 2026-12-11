@@ -66,9 +66,18 @@ pub fn router(state: Shared) -> Router {
 /// `?v=<version>`, which gets past copies cached before this header existed. Asking again is cheap: the ETag
 /// (a hash of the content) answers an unchanged file with 304 and no body.
 fn asset(headers: &HeaderMap, content_type: &'static str, body: &'static str) -> Response {
-    use sha2::Digest;
-    let digest = sha2::Sha256::digest(body.as_bytes());
-    let etag = format!("\"{}\"", digest.iter().take(10).map(|b| format!("{b:02x}")).collect::<String>());
+    // the assets never change while Hyve runs: hash each once
+    static ETAGS: std::sync::OnceLock<parking_lot::Mutex<HashMap<usize, String>>> = std::sync::OnceLock::new();
+    let etag = ETAGS
+        .get_or_init(Default::default)
+        .lock()
+        .entry(body.as_ptr() as usize)
+        .or_insert_with(|| {
+            use sha2::Digest;
+            let digest = sha2::Sha256::digest(body.as_bytes());
+            format!("\"{}\"", digest.iter().take(10).map(|b| format!("{b:02x}")).collect::<String>())
+        })
+        .clone();
     let fresh = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|t| t.trim().trim_start_matches("W/") == etag));
     let etag = HeaderValue::from_str(&etag).unwrap();
     let cache = (header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
@@ -95,7 +104,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;              connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
         ),
     );
     h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
@@ -120,7 +129,8 @@ fn failures() -> &'static parking_lot::Mutex<HashMap<IpAddr, (u32, Instant)>> {
 }
 
 /// Loopback is never blocked: it's the desktop window's own connection, and any local program could
-/// otherwise lock it out by guessing on purpose.
+/// otherwise lock it out by guessing on purpose. (`visitor` only reports loopback for a page opened by a
+/// local name: a foreign site re-pointing its name at 127.0.0.1 - DNS rebinding - is counted like anyone.)
 fn blocked(ip: IpAddr) -> bool {
     if ip.is_loopback() {
         return false;
@@ -147,7 +157,26 @@ fn peer_of(req: &Request) -> Option<IpAddr> {
 
 /// Who is asking: the peer, or for a reverse proxy on this computer the visitor it passes on.
 fn visitor(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-    if peer.is_loopback() { forwarded_ip(headers).unwrap_or(peer) } else { peer }
+    if !peer.is_loopback() {
+        return peer;
+    }
+    if let Some(ip) = forwarded_ip(headers) {
+        return ip;
+    }
+    if local_host(headers) {
+        peer
+    } else {
+        // a loopback connection for a foreign name (DNS rebinding, or a proxy that passes no address):
+        // not the desktop window, so its wrong guesses count (against a stand-in address)
+        IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+    }
+}
+
+/// The page was asked for by a name of this computer (`localhost`, `127.0.0.1`, `[::1]`), or without a Host.
+fn local_host(headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else { return true };
+    let name = if host.starts_with('[') { host.split(']').next().map(|h| &h[1..]).unwrap_or(host) } else { host.rsplit_once(':').map_or(host, |(h, _)| h) };
+    name.eq_ignore_ascii_case("localhost") || name.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 fn client_ip(req: &Request) -> Option<IpAddr> {
@@ -561,12 +590,12 @@ async fn forget_stale_uploads(tmp: &std::path::Path) {
 
 async fn status(State(web): State<Web>) -> impl IntoResponse {
     let st = &web.state;
-    let instances: Vec<serde_json::Value> = st
-        .instances
-        .read()
+    // one lock at a time (never runtimes while holding instances)
+    let list = st.instances.read().clone();
+    let rt = st.runtimes.read();
+    let instances: Vec<serde_json::Value> = list
         .iter()
         .map(|i| {
-            let rt = st.runtimes.read();
             let r = rt.get(&i.id);
             serde_json::json!({
                 "id": i.id, "name": i.name, "game": i.game, "version": i.version, "loader": i.loader, "loader_version": i.loader_version, "port": i.port,
@@ -578,6 +607,7 @@ async fn status(State(web): State<Web>) -> impl IntoResponse {
             })
         })
         .collect();
+    drop(rt);
     let host = st.host.read().clone();
     axum::Json(serde_json::json!({
         "app": "Hyve", "version": VERSION,
@@ -632,6 +662,11 @@ mod tests {
         );
         // the desktop window: loopback, no proxy headers
         assert_eq!(client_ip(&req_from("127.0.0.1:5000", &[])), ip("127.0.0.1"));
+        assert_eq!(client_ip(&req_from("127.0.0.1:5000", &[("host", "127.0.0.1:7520")])), ip("127.0.0.1"));
+        assert_eq!(client_ip(&req_from("[::1]:5000", &[("host", "[::1]:7520")])), ip("::1"));
+        assert_eq!(client_ip(&req_from("127.0.0.1:5000", &[("host", "localhost")])), ip("127.0.0.1"));
+        // DNS rebinding: a foreign name pointed at 127.0.0.1 is not the desktop window (no lockout exemption)
+        assert_eq!(client_ip(&req_from("127.0.0.1:5000", &[("host", "evil.example:7520")])), ip("0.0.0.0"));
         // a direct visitor can't choose its address
         assert_eq!(client_ip(&req_from("192.0.2.4:5000", &[("x-real-ip", "127.0.0.1")])), ip("192.0.2.4"));
         let https = |peer: &str, proto: &'static str| {

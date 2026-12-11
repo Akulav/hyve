@@ -147,27 +147,50 @@ fn pick_mode(args: &Args) -> Mode {
 
 // --- log file -------------------------------------------------------------------------------------
 
-static LOG: OnceLock<parking_lot::Mutex<Option<std::fs::File>>> = OnceLock::new();
+/// The log file, its folder and how big it is. Hyve can run for months (a headless server): the file
+/// is rotated whenever it passes `LOG_MAX`, keeping one previous file.
+struct LogFile {
+    file: Option<std::fs::File>,
+    dir: std::path::PathBuf,
+    size: u64,
+}
+
+const LOG_MAX: u64 = 5 * 1024 * 1024;
+
+static LOG: OnceLock<parking_lot::Mutex<LogFile>> = OnceLock::new();
+
+fn open_log(dir: &std::path::Path) -> (Option<std::fs::File>, u64) {
+    let path = dir.join("hyve.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX) {
+        let _ = std::fs::rename(&path, dir.join("hyve.old.log"));
+    }
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(&path).ok();
+    let size = file.as_ref().and_then(|f| f.metadata().ok()).map(|m| m.len()).unwrap_or(0);
+    (file, size)
+}
 
 fn init_log(dir: &std::path::Path) {
     let _ = std::fs::create_dir_all(dir);
-    let path = dir.join("hyve.log");
-    // keep one previous log
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
-        let _ = std::fs::rename(&path, dir.join("hyve.old.log"));
-    }
-    let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok();
-    let _ = LOG.set(parking_lot::Mutex::new(file));
+    let (file, size) = open_log(dir);
+    let _ = LOG.set(parking_lot::Mutex::new(LogFile { file, dir: dir.to_path_buf(), size }));
 }
 
 /// Writes a line to the log file (and stderr).
 pub fn logln(msg: &str) {
     let line = format!("{} {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
     eprintln!("{line}");
-    if let Some(m) = LOG.get()
-        && let Some(f) = m.lock().as_mut()
-    {
-        let _ = writeln!(f, "{line}");
+    if let Some(m) = LOG.get() {
+        let mut log = m.lock();
+        if log.size > LOG_MAX {
+            log.file = None; // closed before the rename (Windows can't rename an open file)
+            let (file, size) = open_log(&log.dir.clone());
+            (log.file, log.size) = (file, size);
+        }
+        if let Some(f) = log.file.as_mut()
+            && writeln!(f, "{line}").is_ok()
+        {
+            log.size += line.len() as u64 + 1;
+        }
     }
 }
 
@@ -283,6 +306,13 @@ Start Hyve and choose a new password with the setup code {code}"
     if let Some(note) = data_note {
         logln(&format!("data folder: {note}"));
     }
+    // right after an update the old copy may still be stopping its servers: wait for it
+    let wait = if raw.iter().any(|a| a == "--after-update") { 90 } else { 3 };
+    if let Err(e) = lock_data_folder(&paths.root, std::time::Duration::from_secs(wait)) {
+        logln(&format!("cannot start: {e:#}"));
+        std::process::exit(1);
+    }
+    clear_tmp(&paths.tmp);
     tune_allocator();
     // Hyve mostly waits (servers, sockets, timers): a few workers are plenty, and every idle thread costs memory
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 4);
@@ -383,6 +413,44 @@ Start Hyve and choose a new password with the setup code {code}"
             });
             logln("bye");
         }
+    }
+}
+
+/// One Hyve per data folder: two would both write the same settings and instances, and start the same
+/// servers twice. The lock is held until the program ends (the OS releases it even after a crash).
+fn lock_data_folder(root: &std::path::Path, wait: std::time::Duration) -> anyhow::Result<()> {
+    std::fs::create_dir_all(root)?;
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(root.join("hyve.lock"))?;
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => {
+                std::mem::forget(file); // keep it locked for the rest of the run
+                return Ok(());
+            }
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(250)),
+            Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!("another Hyve is already running with the data folder {}", root.display()),
+            Err(std::fs::TryLockError::Error(e)) => {
+                // a file system without locks: carry on as before rather than refuse to start
+                logln(&format!("data folder lock unavailable ({e}) - make sure only one Hyve uses {}", root.display()));
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// `data/tmp` only holds work in progress (downloads, extractions, upload pieces): whatever is there at start
+/// was left by a run that ended in the middle (a crash, a power cut) and can be several GB.
+fn clear_tmp(tmp: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(tmp) else { return };
+    let mut freed = 0usize;
+    for e in rd.flatten() {
+        let p = e.path();
+        let gone = if e.file_type().is_ok_and(|t| t.is_dir()) { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        freed += usize::from(gone.is_ok());
+    }
+    if freed > 0 {
+        logln(&format!("removed {freed} leftover temporary item(s) from an earlier run"));
     }
 }
 
