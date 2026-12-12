@@ -719,7 +719,6 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
 
     rsx! {
         div { class: "settings-grid",
-            div { class: "settings-col",
                 div { class: "panel glass form",
                     h3 { "Server" }
                     div { class: "row name-port",
@@ -757,24 +756,6 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                         Check { label: "Restart automatically after a crash", checked: f.auto_restart, onchange: move |v| form.write().auto_restart = v }
                     }
                 }
-                if !hytale { super::minecraft::McSoftware { id: id.clone(), tick } }
-                if hytale { div { class: "panel glass form",
-                    h3 { "Server version" }
-                    div { class: "row nowrap",
-                        select { class: "input grow", onchange: move |e| new_version.set(e.value()),
-                            for v in versions {
-                                option { key: "{v.version}", value: "{v.version}", selected: v.version == new_version(), "{v.version} ({v.patchline})" }
-                            }
-                        }
-                        button { class: "btn", disabled: new_version() == inst.version,
-                            onclick: move |_| toast.result(actions::change_version(&s2, &i2, &new_version()), "Switching version - progress above"),
-                            "Switch"
-                        }
-                    }
-                    small { class: "field-note", "Any cached version, newer or older. A backup is made first; a running server is restarted." }
-                } }
-            }
-            div { class: "settings-col",
                 div { class: "panel glass form",
                     h3 { "Launch options" }
                     div { class: "checks2",
@@ -817,46 +798,65 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
                         }
                     }
                 }
-                div { class: if dirty { "panel glass save-bar sticky dirty" } else { "panel glass save-bar sticky" },
-                    p { class: "muted small grow",
-                        if dirty { "Unsaved changes." } else if running { "Changes apply at the next start." } else { "All changes saved." }
-                    }
-                    if desktop { button { class: "btn ghost", onclick: move |_| { let _ = open::that_detached(&dir); }, Icon { name: "folder" } "Open server folder" } }
-                    if dirty { button { class: "btn ghost", onclick: move |_| { form.set(inst.clone()); custom_java.set(false); }, "Discard" } }
-                    button { class: "btn primary", disabled: !dirty,
-                        onclick: move |_| {
-                            let mut f = form();
-                            let r = (|| {
-                                f.name = instance::validate_name(&f.name)?;
-                                if f.port == 0 { anyhow::bail!("pick a port between 1 and 65535"); }
-                                if f.min_memory_mb > f.max_memory_mb { f.min_memory_mb = f.max_memory_mb; }
-                                s1.update_instance(&i1, |i| {
-                                    i.name = f.name.clone(); i.port = f.port; i.min_memory_mb = f.min_memory_mb; i.max_memory_mb = f.max_memory_mb;
-                                    i.patchline = f.patchline.clone(); i.offline_auth = f.offline_auth; i.use_aot = f.use_aot;
-                                    i.disable_sentry = f.disable_sentry; i.auto_restart = f.auto_restart; i.auto_tune = f.auto_tune; i.jvm_args = f.jvm_args.clone(); i.server_args = f.server_args.clone();
-                                    i.java_path = f.java_path.trim().to_string();
-                                })
-                            })();
-                            if r.is_ok() && let Some(saved) = s1.instance(&i1) { form.set(saved); }
-                            toast.result(r, if running { "Saved - restart the server to apply" } else { "Saved" });
-                        },
-                        "Save changes"
-                    }
-                }
-                div { class: "panel glass danger-zone danger-card",
-                    div { class: "row between",
-                        h3 { class: "grow", "Delete server" }
-                        Check { label: "Also its backups", checked: del_backups(), onchange: move |v| del_backups.set(v) }
-                        ConfirmButton { label: "Delete", confirm: "Delete everything of this server?", class: "danger sm", disabled: running,
-                            onconfirm: move |_| match instance::delete(&s3, &i3, del_backups()) {
-                                Ok(()) => { toast.ok("Instance deleted"); nav.set(Page::Dashboard); }
-                                Err(e) => toast.err(format!("{e:#}")),
+                div { class: "settings-cell",
+                    if !hytale { super::minecraft::McSoftware { id: id.clone(), tick } }
+                    if hytale { div { class: "panel glass form",
+                        h3 { "Server version" }
+                        div { class: "row nowrap",
+                            select { class: "input grow", onchange: move |e| new_version.set(e.value()),
+                                for v in versions {
+                                    option { key: "{v.version}", value: "{v.version}", selected: v.version == new_version(), "{v.version} ({v.patchline})" }
+                                }
+                            }
+                            button { class: "btn", disabled: new_version() == inst.version,
+                                onclick: move |_| toast.result(actions::change_version(&s2, &i2, &new_version()), "Switching version - progress above"),
+                                "Switch"
                             }
                         }
-                    }
-                    p { class: "muted small", if running { "Stop the server first. " } "Deletes worlds, mods and configs; backups stay unless ticked." }
+                        small { class: "field-note", "Any cached version, newer or older. A backup is made first; a running server is restarted." }
+                    } }
                 }
-            }
+                div { class: "settings-cell",
+                    div { class: if dirty { "panel glass save-bar sticky dirty" } else { "panel glass save-bar sticky" },
+                        p { class: "muted small grow",
+                            if dirty { "Unsaved changes." } else if running { "Changes apply at the next start." } else { "All changes saved." }
+                        }
+                        if desktop { button { class: "btn ghost", onclick: move |_| { let _ = open::that_detached(&dir); }, Icon { name: "folder" } "Open server folder" } }
+                        if dirty { button { class: "btn ghost", onclick: move |_| { form.set(inst.clone()); custom_java.set(false); }, "Discard" } }
+                        button { class: "btn primary", disabled: !dirty,
+                            onclick: move |_| {
+                                let mut f = form();
+                                let r = (|| {
+                                    f.name = instance::validate_name(&f.name)?;
+                                    if f.port == 0 { anyhow::bail!("pick a port between 1 and 65535"); }
+                                    if f.min_memory_mb > f.max_memory_mb { f.min_memory_mb = f.max_memory_mb; }
+                                    s1.update_instance(&i1, |i| {
+                                        i.name = f.name.clone(); i.port = f.port; i.min_memory_mb = f.min_memory_mb; i.max_memory_mb = f.max_memory_mb;
+                                        i.patchline = f.patchline.clone(); i.offline_auth = f.offline_auth; i.use_aot = f.use_aot;
+                                        i.disable_sentry = f.disable_sentry; i.auto_restart = f.auto_restart; i.auto_tune = f.auto_tune; i.jvm_args = f.jvm_args.clone(); i.server_args = f.server_args.clone();
+                                        i.java_path = f.java_path.trim().to_string();
+                                    })
+                                })();
+                                if r.is_ok() && let Some(saved) = s1.instance(&i1) { form.set(saved); }
+                                toast.result(r, if running { "Saved - restart the server to apply" } else { "Saved" });
+                            },
+                            "Save changes"
+                        }
+                    }
+                    div { class: "panel glass danger-zone danger-card",
+                        div { class: "row between",
+                            h3 { class: "grow", "Delete server" }
+                            Check { label: "Also its backups", checked: del_backups(), onchange: move |v| del_backups.set(v) }
+                            ConfirmButton { label: "Delete", confirm: "Delete everything of this server?", class: "danger sm", disabled: running,
+                                onconfirm: move |_| match instance::delete(&s3, &i3, del_backups()) {
+                                    Ok(()) => { toast.ok("Instance deleted"); nav.set(Page::Dashboard); }
+                                    Err(e) => toast.err(format!("{e:#}")),
+                                }
+                            }
+                        }
+                        p { class: "muted small", if running { "Stop the server first. " } "Deletes worlds, mods and configs; backups stay unless ticked." }
+                    }
+                }
         }
     }
 }

@@ -5,6 +5,11 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-12
+### Changed
+- A server's Settings tab is laid out as an even 2 × 2 grid: cards side by side share their height and edges
+  (Server beside Launch options, Server software / version beside Save and Delete).
+
 ## [1.1.0] - 2026-12-12
 ### Changed
 - **A server's Settings tab fits on one screen** (even 1280 × 800): two columns of compact cards - Server and
