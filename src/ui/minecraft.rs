@@ -285,11 +285,13 @@ pub fn McSoftware(id: String, tick: u64) -> Element {
     let installed = !inst.launch.is_empty();
 
     rsx! {
-        div { class: "panel glass",
-            h3 { "Server software" }
-            div { class: "kv spaced",
-                span { "Installed" } b { if installed { "{current}" } else { "not yet" } }
-                span { "Java" } b { if inst.java_major > 0 { "Java {inst.java_major}" } else { "—" } }
+        div { class: "panel glass form",
+            div { class: "panel-head",
+                h3 { "Server software" }
+                span { class: "pill sm",
+                    if installed { "{current}" } else { "not installed" }
+                    if inst.java_major > 0 { " · Java {inst.java_major}" }
+                }
             }
             div { class: "row",
                 label { class: "field grow", span { "Software" }
@@ -313,10 +315,6 @@ pub fn McSoftware(id: String, tick: u64) -> Element {
                     datalist { id: "sw-loader-versions", for v in suggestions.iter() { option { key: "{v}", value: "{v}" } } }
                 }
             }
-            label { class: "check",
-                input { r#type: "checkbox", checked: snapshots(), onchange: move |e| snapshots.set(e.checked()) }
-                span { "Show snapshots" }
-            }
             if downgrade { p { class: "warn-text small", "Older versions can't always open a world made by a newer one." } }
             if l != inst.loader && installed { p { class: "muted small", "Mods are kept, but mods for {inst.loader.label()} won't load on {l.label()}." } }
             div { class: "row",
@@ -326,8 +324,12 @@ pub fn McSoftware(id: String, tick: u64) -> Element {
                         toast.result(crate::actions::change_minecraft(&s1, &i1, &v, loader(), &loader_version()), "Installing - progress above")
                     }
                 }
-                span { class: "muted small", "A backup is made first; a running server is restarted." }
+                label { class: "check",
+                    input { r#type: "checkbox", checked: snapshots(), onchange: move |e| snapshots.set(e.checked()) }
+                    span { "Show snapshots" }
+                }
             }
+            small { class: "field-note", "A backup is made first; a running server is restarted." }
         }
         if !eula {
             Banner { kind: "warn", icon: "alert",

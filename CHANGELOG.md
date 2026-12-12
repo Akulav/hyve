@@ -5,6 +5,14 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+### Changed
+- **A server's Settings tab fits on one screen** (even 1280 × 800): two columns of compact cards - Server and
+  Server software / version on the left, Launch options, Save and Delete on the right. The Save bar says when
+  there are unsaved changes, offers Discard, and stays in view.
+- **Java is picked from a list**: Automatic, every Java found on this computer (Hyve's own, JAVA_HOME, installed
+  JDKs - with their version, too-old ones marked), or "Another Java (path)…" for a path of your own.
+
 ## [1.0.0] - 2026-12-12
 Hyve 1.0: a clean-up, speed and hardening pass.
 

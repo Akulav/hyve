@@ -225,6 +225,50 @@ fn adoptium_os_arch() -> Result<(&'static str, &'static str, &'static str)> {
     Ok((os, arch, ext))
 }
 
+/// A Java found on this computer, for the per-server picker.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundJava {
+    pub path: String,
+    pub major: u32,
+    /// "Hyve's own", "JAVA_HOME" or the vendor folder it was found in
+    pub source: String,
+}
+
+/// Every Java Hyve can find (its own copies, JAVA_HOME, PATH, the usual install folders), each once,
+/// newest version first. `java -version` results are cached, so this is cheap after the first call.
+pub async fn list_all(state: &Shared) -> Vec<FoundJava> {
+    let mut paths: Vec<(PathBuf, String)> = Vec::new();
+    let mut own = vec![state.paths.java.clone()];
+    if let Ok(rd) = std::fs::read_dir(&state.paths.root) {
+        own.extend(rd.flatten().map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("java-"))));
+    }
+    for d in own {
+        if let Some(j) = find_java_in(&d) {
+            paths.push((j, "Hyve's own".into()));
+        }
+    }
+    if let Ok(home) = std::env::var("JAVA_HOME") {
+        paths.push((Path::new(&home).join("bin").join(exe_name()), "JAVA_HOME".into()));
+    }
+    for j in installed_javas() {
+        let vendor = install_roots().into_iter().find(|r| j.starts_with(r)).and_then(|r| r.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_default();
+        paths.push((j, vendor));
+    }
+    let mut out: Vec<FoundJava> = Vec::new();
+    for (p, source) in paths {
+        let canon = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+        let path = p.display().to_string();
+        if out.iter().any(|f| std::fs::canonicalize(&f.path).unwrap_or_else(|_| PathBuf::from(&f.path)) == canon) {
+            continue;
+        }
+        if let Ok((_, major)) = probe(&p).await {
+            out.push(FoundJava { path, major, source });
+        }
+    }
+    out.sort_by_key(|f| std::cmp::Reverse(f.major));
+    out
+}
+
 /// Where Hyve keeps its own Temurin of a major version: `data/java` (25, Hytale's) or `data/java-<major>`.
 pub fn managed_dir(state: &Shared, major: u32) -> PathBuf {
     if major == REQUIRED_MAJOR { state.paths.java.clone() } else { state.paths.root.join(format!("java-{major}")) }
