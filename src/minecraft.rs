@@ -519,9 +519,19 @@ async fn run_java(state: &Shared, task: &str, java: &Path, args: &[String], cwd:
     if let Some(pid) = child.id() {
         crate::process::job::adopt(pid);
     }
+    // an installer says nothing about how far it is: every line it prints moves the bar a bit
+    // further, slower and slower, so it keeps moving without ever claiming to be done
+    let lines = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let pump = |r: Box<dyn tokio::io::AsyncRead + Unpin + Send>| {
-        let (st, t) = (state.clone(), task.to_string());
-        tokio::spawn(async move { crate::process::read_segments(r, |line| st.task_log(&t, crate::process::strip_ansi(&line))).await })
+        let (st, t, n) = (state.clone(), task.to_string(), lines.clone());
+        tokio::spawn(async move {
+            crate::process::read_segments(r, |line| {
+                let k = n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                st.task_update(&t, None, Some(0.95 * (1.0 - 0.985f32.powi(k as i32))));
+                st.task_log(&t, crate::process::strip_ansi(&line))
+            })
+            .await
+        })
     };
     let a = pump(Box::new(child.stdout.take().ok_or_else(|| anyhow!("no output"))?));
     let b = pump(Box::new(child.stderr.take().ok_or_else(|| anyhow!("no output"))?));
@@ -682,7 +692,8 @@ pub async fn install(state: &Shared, task: &str, id: &str, game: &str, loader: L
     if state.status(id).is_active() {
         bail!("stop the server first");
     }
-    state.task_update(task, Some(&format!("Looking up Minecraft {game}…")), None);
+    let whole = state.task_range(task);
+    state.task_step(task, whole, 0.0, 0.05, &format!("Looking up Minecraft {game}…"));
     let (jar_url, sha1, java_major) = version_info(state, game).await?;
     let loader_version = resolve_loader(state, loader, game, wanted).await?;
     let what = if loader == Loader::Vanilla { format!("Minecraft {game}") } else { format!("{} {loader_version} for Minecraft {game}", loader.label()) };
@@ -691,6 +702,7 @@ pub async fn install(state: &Shared, task: &str, id: &str, game: &str, loader: L
     // the Java this server will run on (installers run on it too)
     inst.java_major = java_major;
     inst.loader = loader;
+    state.task_step(task, whole, 0.05, 0.35, "Finding Java…");
     let java = crate::java::ensure_for_minecraft(state, task, &inst).await?;
     state.task_log(task, format!("Java: {}", java.display()));
 
@@ -701,10 +713,12 @@ pub async fn install(state: &Shared, task: &str, id: &str, game: &str, loader: L
     std::fs::create_dir_all(&tmp)?;
     let result: Result<Vec<String>> = async {
         if matches!(loader, Loader::Vanilla | Loader::Fabric | Loader::Quilt) {
+            state.task_step(task, whole, 0.35, 0.75, &format!("Downloading the Minecraft {game} server…"));
             let jar = server_jar(state, task, game, &jar_url, &sha1).await?;
             std::fs::copy(&jar, dir.join("server.jar")).context("cannot copy server.jar")?;
         }
-        state.task_update(task, Some(&format!("Installing {what}…")), None);
+        let from = if matches!(loader, Loader::Forge | Loader::NeoForge) { 0.35 } else { 0.75 };
+        state.task_step(task, whole, from, 1.0, &format!("Installing {what}…"));
         match loader {
             Loader::Vanilla => Ok(vec!["-jar".into(), "server.jar".into()]),
             Loader::Fabric => {
@@ -733,8 +747,10 @@ pub async fn install(state: &Shared, task: &str, id: &str, game: &str, loader: L
                     format!("https://maven.neoforged.net/releases/net/neoforged/neoforge/{loader_version}/neoforge-{loader_version}-installer.jar")
                 };
                 let installer = tmp.join("installer.jar");
+                let inside = state.task_range(task);
+                state.task_step(task, inside, 0.0, 0.2, &format!("Downloading the {} installer…", loader.label()));
                 crate::download::to_file(state, task, &url, &installer).await.with_context(|| format!("{} {loader_version} could not be downloaded - is the version right?", loader.label()))?;
-                state.task_update(task, Some(&format!("Running the {} installer (downloads libraries, takes a minute)…", loader.label())), None);
+                state.task_step(task, inside, 0.2, 1.0, &format!("Running the {} installer (downloads libraries, takes a minute)…", loader.label()));
                 let args = vec!["-jar".to_string(), installer.display().to_string(), "--installServer".into(), dir.display().to_string()];
                 run_java(state, task, &java, &args, &dir).await?;
                 detect_launch(&dir).ok_or_else(|| anyhow!("the {} installer finished but its start files were not found", loader.label()))

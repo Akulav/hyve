@@ -318,6 +318,7 @@ pub async fn ensure_for_minecraft(state: &Shared, task: &str, inst: &InstanceCon
         McJava::Missing(major) => {
             state.task_update(task, Some(&format!("Installing Java {major} for this server…")), None);
             install_major(state, task, major).await?;
+            state.task_update(task, None, Some(1.0));
             match pick_minecraft(state, inst).await {
                 McJava::Ready(p) => Ok(p),
                 McJava::Missing(m) => bail!("Java {m} was installed but does not run"),
@@ -346,30 +347,34 @@ pub async fn install_major_task(state: Shared, task: String, major: u32) -> Resu
 
 /// Downloads Eclipse Temurin `major` (JRE) into `managed_dir(major)`.
 pub async fn install_major(state: &Shared, task: &str, major: u32) -> Result<PathBuf> {
+    let whole = state.task_range(task);
+    state.task_step(task, whole, 0.0, 0.03, &format!("Looking up Java {major}…"));
     let (os, arch, ext) = adoptium_os_arch()?;
     let meta = format!("https://api.adoptium.net/v3/assets/latest/{major}/hotspot?os={os}&architecture={arch}&image_type=jre&vendor=eclipse");
     let assets: serde_json::Value = state.http.get(&meta).send().await?.error_for_status()?.json().await.context("Adoptium's answer is not readable")?;
     let (url, sha256) = temurin_package(&assets, ext).ok_or_else(|| anyhow!("Adoptium has no Temurin {major} JRE for {os}/{arch}"))?;
     state.task_log(task, format!("Downloading Temurin {major} JRE from {url}"));
     let archive = state.paths.tmp.join(format!("temurin-{major}.{ext}"));
+    state.task_step(task, whole, 0.03, 0.8, &format!("Downloading Java {major}…"));
     crate::download::to_file(state, task, &url, &archive).await?;
-    state.task_update(task, Some("Verifying the checksum…"), None);
+    state.task_step(task, whole, 0.8, 0.85, "Verifying the checksum…");
     let a1 = archive.clone();
     let actual = tokio::task::spawn_blocking(move || crate::updater::sha256_file(&a1)).await??;
     if actual != sha256 {
         let _ = std::fs::remove_file(&archive);
         bail!("the Java download doesn't match Adoptium's checksum - try again");
     }
-    state.task_update(task, Some("Extracting…"), None);
+    state.task_step(task, whole, 0.85, 1.0, "Extracting…");
     let target = managed_dir(state, major);
     let a2 = archive.clone();
+    let (st, t) = (state.clone(), task.to_string());
     tokio::task::spawn_blocking(move || -> Result<()> {
         if target.exists() {
             std::fs::remove_dir_all(&target)?;
         }
         std::fs::create_dir_all(&target)?;
         if a2.extension().is_some_and(|e| e == "zip") {
-            crate::archive::extract_zip(&a2, &target, |_| {})
+            crate::archive::extract_zip(&a2, &target, |p| st.task_update(&t, None, Some(p)))
         } else {
             let f = std::fs::File::open(&a2)?;
             tar::Archive::new(flate2::read::GzDecoder::new(f)).unpack(&target)?;

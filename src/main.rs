@@ -312,7 +312,7 @@ Start Hyve and choose a new password with the setup code {code}"
         logln(&format!("cannot start: {e:#}"));
         std::process::exit(1);
     }
-    clear_tmp(&paths.tmp);
+    clear_tmp(&paths.tmp, &paths.backups);
     tune_allocator();
     // Hyve mostly waits (servers, sockets, timers): a few workers are plenty, and every idle thread costs memory
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 4);
@@ -441,13 +441,21 @@ fn lock_data_folder(root: &std::path::Path, wait: std::time::Duration) -> anyhow
 
 /// `data/tmp` only holds work in progress (downloads, extractions, upload pieces): whatever is there at start
 /// was left by a run that ended in the middle (a crash, a power cut) and can be several GB.
-fn clear_tmp(tmp: &std::path::Path) {
-    let Ok(rd) = std::fs::read_dir(tmp) else { return };
+/// Removes what an interrupted run left: everything in `data/tmp`, and half-written backups
+/// (`<backups>/<server>/*.zip.part`: a backup that was running when Hyve was closed).
+fn clear_tmp(tmp: &std::path::Path, backups: &std::path::Path) {
     let mut freed = 0usize;
-    for e in rd.flatten() {
+    for e in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
         let p = e.path();
         let gone = if e.file_type().is_ok_and(|t| t.is_dir()) { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
         freed += usize::from(gone.is_ok());
+    }
+    for dir in std::fs::read_dir(backups).into_iter().flatten().flatten() {
+        for e in std::fs::read_dir(dir.path()).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().ends_with(".part") && e.file_type().is_ok_and(|t| t.is_file()) {
+                freed += usize::from(std::fs::remove_file(e.path()).is_ok());
+            }
+        }
     }
     if freed > 0 {
         logln(&format!("removed {freed} leftover temporary item(s) from an earlier run"));

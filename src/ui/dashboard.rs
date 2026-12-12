@@ -186,9 +186,16 @@ fn InstanceCard(id: String, nav: Signal<Page>, tick: u64) -> Element {
     let note = if auth {
         Some(("warn", "key", "Needs a Hytale sign-in".to_string()))
     } else {
-        busy.map(|t| ("", "activity", format!("{}: {}", t.title, t.message)))
+        busy.as_ref().map(|t| ("", "activity", format!("{}: {}", t.title, t.message)))
     };
     let note_cls = note.as_ref().map(|n| n.0).unwrap_or_default();
+    // a loading line along the card's bottom edge while it is busy (no layout shift)
+    let is_busy = busy.is_some();
+    let line = match (&busy, status) {
+        (Some(t), _) => Some(t.progress),
+        (None, Status::Starting | Status::Stopping) => Some(None),
+        _ => None,
+    };
     let chip = match inst.game {
         crate::state::Game::Hytale => inst.version.clone(),
         crate::state::Game::Minecraft if inst.loader == crate::state::Loader::Vanilla => format!("MC {}", inst.version),
@@ -221,18 +228,19 @@ fn InstanceCard(id: String, nav: Signal<Page>, tick: u64) -> Element {
             }
             div { class: "card-actions",
                 if status.is_active() {
-                    button { class: "btn", disabled: status == Status::Stopping,
+                    button { class: "btn", disabled: status == Status::Stopping || is_busy,
                         onclick: move |_| { let id = id2.clone(); run_job(&st1, toast, move |st| async move { crate::process::stop(&st, &id).await.map(|_| String::new()) }) },
                         Icon { name: "stop" } "Stop"
                     }
                 } else {
-                    button { class: "btn primary",
+                    button { class: "btn primary", disabled: is_busy, title: if is_busy { "Wait for the running task to finish" } else { "" },
                         onclick: move |_| { let id = id2.clone(); run_job(&st2, toast, move |st| async move { crate::process::start(&st, &id).await.map(|_| String::new()) }) },
                         Icon { name: "play" } "Start"
                     }
                 }
                 button { class: "btn", onclick: move |_| nav.set(Page::Instance(id.clone())), "Manage" Icon { name: "chevron" } }
             }
+            if let Some(v) = line { div { class: "card-line", super::Progress { value: v } } }
         }
     }
 }

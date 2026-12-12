@@ -46,13 +46,13 @@ pub fn extract_zip(zip_path: &Path, dest: &Path, mut progress: impl FnMut(f32)) 
 }
 
 /// Packs `items` (files or folders, relative to `base`; missing ones are skipped) into `zip_path`.
-/// Returns the number of files written.
-pub fn zip_paths(base: &Path, items: &[&str], zip_path: &Path) -> Result<usize> {
+/// Returns the number of files written. `progress` gets 0..1 over the bytes packed.
+pub fn zip_paths(base: &Path, items: &[&str], zip_path: &Path, progress: impl FnMut(f32)) -> Result<usize> {
     if let Some(p) = zip_path.parent() {
         std::fs::create_dir_all(p)?;
     }
     let part = zip_path.with_extension("zip.part");
-    let result = zip_into(base, items, &part);
+    let result = zip_into(base, items, &part, progress);
     match result {
         Ok(n) => {
             std::fs::rename(&part, zip_path)?;
@@ -70,29 +70,50 @@ fn skip_in_backup(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == "session.lock")
 }
 
-fn zip_into(base: &Path, items: &[&str], part: &Path) -> Result<usize> {
+enum Entry {
+    File(PathBuf, String, u64),
+    Dir(String),
+}
+
+fn zip_into(base: &Path, items: &[&str], part: &Path, mut progress: impl FnMut(f32)) -> Result<usize> {
+    // the list first: its total size makes the progress
+    let mut entries = Vec::new();
+    for item in items {
+        let path = base.join(item);
+        if path.is_file() {
+            let size = path.metadata().map(|m| m.len()).unwrap_or(0);
+            entries.push(Entry::File(path, item.to_string(), size));
+        } else if path.is_dir() {
+            for f in walk_files(&path).into_iter().filter(|f| !skip_in_backup(f)) {
+                let name = f.strip_prefix(base).unwrap_or(&f).to_string_lossy().replace('\\', "/");
+                let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+                entries.push(Entry::File(f, name, size));
+            }
+            entries.push(Entry::Dir(format!("{}/", item.trim_end_matches('/'))));
+        }
+    }
+    let total: u64 = entries.iter().map(|e| if let Entry::File(_, _, n) = e { *n } else { 0 }).sum::<u64>().max(1);
     let file = File::create(part)?;
     let mut zw = zip::ZipWriter::new(file);
     // fast compression: a backup often runs beside a live server, and on a small CPU the default level
     // costs several times the time for a few percent of size
     let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(1)).large_file(true);
-    let mut count = 0usize;
-    for item in items {
-        let path = base.join(item);
-        if path.is_file() {
-            add_file(&mut zw, &path, item, opts)?;
-            count += 1;
-        } else if path.is_dir() {
-            for f in walk_files(&path).into_iter().filter(|f| !skip_in_backup(f)) {
-                let rel = f.strip_prefix(base).unwrap_or(&f);
-                let name = rel.to_string_lossy().replace('\\', "/");
-                add_file(&mut zw, &f, &name, opts)?;
+    let (mut count, mut done) = (0usize, 0u64);
+    progress(0.0);
+    for e in entries {
+        match e {
+            Entry::File(path, name, size) => {
+                let before = done;
+                add_file(&mut zw, &path, &name, opts, &mut |n| progress((before + n) as f32 / total as f32))?;
                 count += 1;
+                done += size;
+                progress(done as f32 / total as f32);
             }
-            zw.add_directory(format!("{}/", item.trim_end_matches('/')), opts)?;
+            Entry::Dir(name) => zw.add_directory(name, opts)?,
         }
     }
     zw.finish()?;
+    progress(1.0);
     Ok(count)
 }
 
@@ -103,11 +124,22 @@ fn already_compressed(name: &str) -> bool {
     matches!(ext.as_str(), "mca" | "mcr" | "mcc" | "zip" | "jar" | "gz" | "zst" | "xz" | "bz2" | "7z" | "png" | "jpg" | "jpeg" | "ogg" | "mp3" | "webp")
 }
 
-fn add_file(zw: &mut zip::ZipWriter<File>, path: &Path, name: &str, opts: SimpleFileOptions) -> Result<()> {
+/// Adds one file; `read` gets the bytes read so far (a big region file or Assets.zip takes a while).
+fn add_file(zw: &mut zip::ZipWriter<File>, path: &Path, name: &str, opts: SimpleFileOptions, read: &mut dyn FnMut(u64)) -> Result<()> {
     let opts = if already_compressed(name) { opts.compression_method(zip::CompressionMethod::Stored).compression_level(None) } else { opts };
     zw.start_file(name, opts)?;
     let mut f = File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
-    std::io::copy(&mut f, zw)?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut done = 0u64;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        zw.write_all(&buf[..n])?;
+        done += n as u64;
+        read(done);
+    }
     Ok(())
 }
 
@@ -182,6 +214,26 @@ pub fn tree_stats_cached(dir: &Path) -> (u64, usize) {
     (size, files.len())
 }
 
+/// Copies one file (overwriting), with progress over its bytes (Assets.zip alone is several GB).
+pub fn copy_file(src: &Path, dst: &Path, mut progress: impl FnMut(f32)) -> Result<()> {
+    let total = src.metadata().map(|m| m.len()).unwrap_or(0).max(1);
+    let mut r = File::open(src)?;
+    let mut w = File::create(dst).with_context(|| format!("cannot write {}", dst.display()))?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut done = 0u64;
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        w.write_all(&buf[..n])?;
+        done += n as u64;
+        progress(done as f32 / total as f32);
+    }
+    progress(1.0);
+    Ok(())
+}
+
 /// Copies the tree `src` into `dst` (overwriting files), with progress over bytes.
 pub fn copy_tree(src: &Path, dst: &Path, mut progress: impl FnMut(f32)) -> Result<()> {
     let files = walk_files(src);
@@ -235,7 +287,9 @@ mod tests {
         std::fs::write(src.join("config.json"), b"{}").unwrap();
         std::fs::write(src.join("universe/session.lock"), b"x").unwrap();
         let z = root.join("b.zip");
-        let n = zip_paths(&src, &["universe", "mods", "config.json", "missing.json"], &z).unwrap();
+        let mut last = 0.0;
+        let n = zip_paths(&src, &["universe", "mods", "config.json", "missing.json"], &z, |p| last = p).unwrap();
+        assert_eq!(last, 1.0);
         assert_eq!(n, 3);
         assert!(!z.with_extension("zip.part").exists());
         let out = root.join("out");

@@ -216,12 +216,15 @@ pub fn TaskCard(task: Task, expanded: bool) -> Element {
     };
     let tail: Vec<String> = task.log.iter().rev().take(60).rev().cloned().collect();
     let when = crate::state::fmt_time(task.started_at);
+    let took = crate::state::human_duration(task.ended_at.unwrap_or_else(crate::state::now_ms) - task.started_at);
+    let pct = (task.status == TaskStatus::Running).then_some(task.progress).flatten().map(|p| format!("{:.0}%", (p.clamp(0.0, 1.0) * 100.0).floor()));
     rsx! {
         div { class: "task glass {cls}",
             div { class: "task-head", onclick: move |_| open.toggle(),
                 span { class: "pill {cls}", "{label}" }
                 b { "{task.title}" }
-                span { class: "muted small grow", "{when}" }
+                span { class: "muted small grow", "{when} · {took}" }
+                if let Some(p) = pct { span { class: "activity-pct", "{p}" } }
                 span { class: "muted small", if open() { "▾" } else { "▸" } }
             }
             div { class: "task-msg", Linkified { text: task.message.clone() } }

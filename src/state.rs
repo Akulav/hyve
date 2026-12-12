@@ -320,6 +320,8 @@ pub struct InstanceConfig {
     pub disable_sentry: bool,
     /// Restart automatically when the server crashes (not after a normal stop).
     pub auto_restart: bool,
+    /// How long the last start took until the server said it was ready (ms): the start bar's estimate.
+    pub last_start_ms: u64,
     /// Tune the garbage collector and heap to this computer (`sizing::tuned_jvm_flags`).
     pub auto_tune: bool,
     pub jvm_args: String,
@@ -349,6 +351,7 @@ impl Default for InstanceConfig {
             use_aot: true,
             disable_sentry: false,
             auto_restart: false,
+            last_start_ms: 0,
             auto_tune: true,
             jvm_args: String::new(),
             server_args: String::new(),
@@ -497,6 +500,10 @@ pub struct Task {
     pub instance: Option<String>,
     /// the task waits for a Hytale sign-in (the downloader's device code)
     pub login: Option<LoginPrompt>,
+    /// the part of the bar the current step fills: a step's own 0..1 progress is mapped into it, so a
+    /// task of several steps (back up, download, install, start) fills one bar from start to end
+    #[serde(skip)]
+    pub range: (f32, f32),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -685,6 +692,7 @@ impl AppState {
                 ended_at: None,
                 instance: instance.map(str::to_string),
                 login: None,
+                range: (0.0, 1.0),
             },
         );
         // keep the 40 newest, but never forget a task that is still running (it guards its instance)
@@ -698,16 +706,52 @@ impl AppState {
         id
     }
 
+    /// Sets a task's message and/or the progress (0..1) of its current step. The bar only moves forward,
+    /// and the UI is only told when something visible changed (a zip of thousands of files reports often).
     pub fn task_update(&self, id: &str, message: Option<&str>, progress: Option<f32>) {
+        let mut changed = false;
         if let Some(t) = self.tasks.write().iter_mut().find(|t| t.id == id) {
-            if let Some(m) = message {
+            if let Some(m) = message
+                && t.message != m
+            {
                 t.message = m.to_string();
+                changed = true;
             }
-            if progress.is_some() {
-                t.progress = progress;
+            if let Some(p) = progress {
+                let (lo, hi) = t.range;
+                let v = lo + (hi - lo) * p.clamp(0.0, 1.0);
+                let cur = t.progress.unwrap_or(-1.0);
+                if v > cur + 0.002 || (v >= hi && v > cur) {
+                    t.progress = Some(v);
+                    changed = true;
+                }
             }
         }
+        if changed {
+            self.notify();
+        }
+    }
+
+    /// Forgets the tasks that ended (the Tasks page's "Clear finished").
+    pub fn clear_finished_tasks(&self) {
+        self.tasks.write().retain(|t| t.ended_at.is_none());
         self.notify();
+    }
+
+    /// The part of the bar a task's current step fills (see [`Task::range`]).
+    pub fn task_range(&self, id: &str) -> (f32, f32) {
+        self.tasks.read().iter().find(|t| t.id == id).map(|t| t.range).unwrap_or((0.0, 1.0))
+    }
+
+    /// Starts a step that fills `a..b` (0..1) of `outer` - the range the caller was given, from
+    /// [`task_range`](Self::task_range) - with a message. The bar jumps to the step's start.
+    pub fn task_step(&self, id: &str, outer: (f32, f32), a: f32, b: f32, message: &str) {
+        let (lo, hi) = outer;
+        let range = (lo + (hi - lo) * a, lo + (hi - lo) * b);
+        if let Some(t) = self.tasks.write().iter_mut().find(|t| t.id == id) {
+            t.range = range;
+        }
+        self.task_update(id, Some(message), Some(0.0));
     }
 
     pub fn task_log(&self, id: &str, line: impl Into<String>) {
@@ -889,6 +933,28 @@ pub fn fmt_time(ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_steps_fill_one_bar_forward() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let root = std::env::temp_dir().join(format!("hyve-steps-{}", new_id()));
+        let st = AppState::load(Paths::new(root.clone()), Mode::Headless, rt.handle().clone()).unwrap();
+        let t = st.task_start("Update", None);
+        let p = |st: &AppState| st.tasks.read()[0].progress.unwrap_or(-1.0);
+        st.task_step(&t, (0.0, 1.0), 0.6, 1.0, "Updating…");
+        let whole = st.task_range(&t);
+        st.task_step(&t, whole, 0.0, 0.5, "Backing up…"); // 60 %..80 %
+        st.task_update(&t, None, Some(0.5));
+        assert!((p(&st) - 0.7).abs() < 1e-4);
+        st.task_update(&t, None, Some(0.1)); // never backwards
+        assert!((p(&st) - 0.7).abs() < 1e-4);
+        st.task_step(&t, whole, 0.5, 1.0, "Installing…");
+        st.task_update(&t, None, Some(1.0));
+        assert!((p(&st) - 1.0).abs() < 1e-4);
+        assert_eq!(st.tasks.read()[0].message, "Installing…");
+        drop(st);
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn formats_sizes_and_durations() {

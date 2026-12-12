@@ -428,8 +428,34 @@ textarea.input { min-height: 90px; resize: vertical; }
 .task-msg { font-size: 13px; color: var(--text-2); word-break: break-word; }
 .task-log { margin: 0; max-height: 260px; overflow: auto; padding: 10px 12px; border-radius: var(--radius-sm); background: #07080b; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .task.failed { border-color: var(--red-line); }
+.inst-card { position: relative; overflow: hidden; }
+.card-line { position: absolute; left: 0; right: 0; bottom: 0; }
+.card-line .progress { height: 3px; border-radius: 0; background: transparent; }
+.card-line .progress .bar { border-radius: 0 3px 3px 0; }
+/* upload progress next to a drop zone */
+.drop-status .mini-progress { display: inline-block; vertical-align: middle; width: 120px; height: 6px; margin-right: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.drop-status .mini-progress > i { display: block; height: 100%; background: var(--brand); border-radius: 99px; transition: width .3s; }
+/* the activity strip under a server's header: what it is busy with, and how far */
+.activity { padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; animation: fade .2s ease-out; }
+.activity-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.activity-title { font-size: 13.5px; white-space: nowrap; }
+.activity-msg { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-pct { font-size: 12.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.activity .task-log { max-height: 200px; }
+.activity .login-card { margin: 0; }
+.activity.done { border-color: var(--green-line); }
+.activity.failed { border-color: var(--red-line); }
+.activity.failed .activity-msg { color: var(--red); white-space: normal; }
+.result-icon { width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+.result-icon.good { background: var(--green-soft); color: var(--green); }
+.result-icon.bad { background: var(--red-soft); color: var(--red); }
+.spinner { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--track); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.btn.xs { padding: 3px 9px; font-size: 11.5px; min-height: 0; }
 .progress { height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; position: relative; }
-.progress .bar { height: 100%; background: var(--brand); border-radius: 99px; transition: width .4s; }
+.progress .bar { height: 100%; background: var(--brand); border-radius: 99px; transition: width .4s; position: relative; overflow: hidden; }
+/* a soft light runs along a determinate bar: it is alive even when a step reports rarely */
+.progress:not(.indeterminate) .bar::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent); transform: translateX(-100%); animation: shimmer 1.8s ease-in-out infinite; }
+.progress.smooth .bar { transition: width 1s linear; }
 .progress.indeterminate .bar { width: 35%; position: absolute; animation: slide 1.3s ease-in-out infinite; }
 
 /* ---- server page header ---------------------------------------------------------------------- */
@@ -541,6 +567,8 @@ body.locked { display: grid; place-content: center; min-height: 100vh; padding: 
 .gate-error { width: 100%; margin-top: 8px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--red-soft); border: 1px solid var(--red-line); color: var(--red); font-size: 13px; text-align: left; }
 
 /* ---- motion ---------------------------------------------------------------------------------- */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { to { transform: translateX(100%); } }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes slide { 0% { left: -35%; } 100% { left: 100%; } }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }

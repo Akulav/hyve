@@ -18,7 +18,7 @@ pub fn update_instance(state: &Shared, id: &str) -> Result<String> {
         // modded: the newest loader build for the same game version (mods keep working);
         // vanilla: the newest Minecraft release (the world is upgraded - a backup is made first)
         return Ok(spawn_task(state, format!("Update {}", inst.name), Some(&id.clone()), move |st, task| async move {
-            st.task_update(&task, Some("Checking for a newer server…"), None);
+            st.task_step(&task, (0.0, 1.0), 0.0, 0.05, "Checking for a newer server…");
             let (game, lv) = if inst.loader == Loader::Vanilla {
                 (minecraft::latest_release(&st).await?, String::new())
             } else {
@@ -27,6 +27,7 @@ pub fn update_instance(state: &Shared, id: &str) -> Result<String> {
             if game == inst.version && lv == inst.loader_version && !inst.launch.is_empty() {
                 return Ok(format!("{} is already up to date ({})", inst.name, instance::software_label(&inst)));
             }
+            st.task_step(&task, (0.0, 1.0), 0.05, 1.0, "Updating…");
             reinstall_minecraft(&st, &task, &id, &game, inst.loader, &lv, true).await?;
             if game != inst.version {
                 forget_old_minecraft_jar(&st, &task, &inst.version);
@@ -35,11 +36,13 @@ pub fn update_instance(state: &Shared, id: &str) -> Result<String> {
         }));
     }
     Ok(spawn_task(state, format!("Update {}", inst.name), Some(&id.clone()), move |st, task| async move {
-        st.task_update(&task, Some("Checking for a newer server…"), None);
+        // most of the time goes into the download (several GB) when there is one
+        st.task_step(&task, (0.0, 1.0), 0.0, 0.6, "Checking for a newer server…");
         let latest = versions::download_latest(&st, &task, &inst.patchline).await?;
         if latest == inst.version {
             return Ok(format!("{} is already on the latest {} ({latest})", inst.name, inst.patchline));
         }
+        st.task_step(&task, (0.0, 1.0), 0.6, 1.0, "Updating…");
         switch_version(&st, &task, &id, &latest, true).await?;
         forget_old_version(&st, &task, &inst.version);
         Ok(format!("{} updated: {} → {latest}", inst.name, inst.version))
@@ -73,24 +76,25 @@ fn forget_old_minecraft_jar(st: &Shared, task: &str, old: &str) {
 
 /// Puts `version` into the instance (backup first, stop / restart around it).
 async fn switch_version(st: &Shared, task: &str, id: &str, version: &str, backup_first: bool) -> Result<()> {
+    let whole = st.task_range(task);
     let was_running = st.status(id).is_active();
     if backup_first {
-        st.task_update(task, Some("Backing up world + mods…"), None);
-        let file = backup::create(st, id, "before-update").await?;
+        st.task_step(task, whole, 0.0, 0.5, "Backing up world + mods…");
+        let file = backup::create(st, id, "before-update", task).await?;
         st.task_log(task, format!("Backup: {file}"));
     }
     if was_running {
-        st.task_update(task, Some("Stopping the server…"), None);
+        st.task_step(task, whole, 0.5, 0.6, "Stopping the server…");
         let _ = process::send_command(st, id, "/say Server is updating, back in a minute!");
         process::stop(st, id).await?;
     }
-    st.task_update(task, Some("Installing the new server files…"), None);
-    let (s2, i2, v2) = (st.clone(), id.to_string(), version.to_string());
-    tokio::task::spawn_blocking(move || instance::install_version_files(&s2, &i2, &v2)).await??;
+    st.task_step(task, whole, 0.6, 0.95, "Installing the new server files…");
+    let (s2, i2, v2, t2) = (st.clone(), id.to_string(), version.to_string(), task.to_string());
+    tokio::task::spawn_blocking(move || instance::install_version_files(&s2, &i2, &v2, |p| s2.task_update(&t2, None, Some(p)))).await??;
     st.update_instance(id, |i| i.version = version.to_string())?;
     st.system_log(id, format!("Server version is now {version}"));
     if was_running {
-        st.task_update(task, Some("Starting the server…"), None);
+        st.task_step(task, whole, 0.95, 1.0, "Starting the server…");
         process::start_from_task(st, id).await?;
     }
     Ok(())
@@ -99,20 +103,22 @@ async fn switch_version(st: &Shared, task: &str, id: &str, version: &str, backup
 /// Minecraft: (re)installs the server software, with a backup first and the server stopped / restarted
 /// around it.
 async fn reinstall_minecraft(st: &Shared, task: &str, id: &str, game: &str, loader: Loader, loader_version: &str, backup_first: bool) -> Result<()> {
+    let whole = st.task_range(task);
     let was_running = st.status(id).is_active();
     if backup_first {
-        st.task_update(task, Some("Backing up world + mods…"), None);
-        let file = backup::create(st, id, "before-update").await?;
+        st.task_step(task, whole, 0.0, 0.4, "Backing up world + mods…");
+        let file = backup::create(st, id, "before-update", task).await?;
         st.task_log(task, format!("Backup: {file}"));
     }
     if was_running {
-        st.task_update(task, Some("Stopping the server…"), None);
+        st.task_step(task, whole, 0.4, 0.5, "Stopping the server…");
         let _ = process::send_command(st, id, "say Server is updating, back in a minute!");
         process::stop(st, id).await?;
     }
+    st.task_step(task, whole, if backup_first { 0.5 } else { 0.0 }, 0.95, "Installing…");
     minecraft::install(st, task, id, game, loader, loader_version).await?;
     if was_running {
-        st.task_update(task, Some("Starting the server…"), None);
+        st.task_step(task, whole, 0.95, 1.0, "Starting the server…");
         process::start_from_task(st, id).await?;
     }
     Ok(())
@@ -184,8 +190,8 @@ pub fn backup_now(state: &Shared, id: &str, label: String) -> Result<String> {
     busy(state, id)?;
     let id = id.to_string();
     Ok(spawn_task(state, format!("Back up {}", inst.name), Some(&id.clone()), move |st, task| async move {
-        st.task_update(&task, Some("Packing world + mods…"), None);
-        let file = backup::create(&st, &id, &label).await?;
+        st.task_step(&task, (0.0, 1.0), 0.0, 1.0, "Packing world + mods…");
+        let file = backup::create(&st, &id, &label, &task).await?;
         Ok(format!("Backup saved: {file}"))
     }))
 }
@@ -202,8 +208,7 @@ pub fn import_backup(state: &Shared, id: &str, upload: std::path::PathBuf, name:
     }
     let id = id.to_string();
     Ok(spawn_task(state, format!("Import a backup into {}", inst.name), Some(&id.clone()), move |st, task| async move {
-        st.task_update(&task, Some("Unpacking and checking the archive…"), None);
-        let file = backup::import(&st, &id, upload, &name).await?;
+        let file = backup::import(&st, &id, upload, &name, &task).await?;
         Ok(format!("Backup imported: {file}. Restore it from the Backups tab."))
     }))
 }
@@ -216,8 +221,7 @@ pub fn restore(state: &Shared, id: &str, file: String) -> Result<String> {
     busy(state, id)?;
     let id = id.to_string();
     Ok(spawn_task(state, format!("Restore {}", inst.name), Some(&id.clone()), move |st, task| async move {
-        st.task_update(&task, Some("Restoring…"), None);
-        backup::restore(&st, &id, &file).await
+        backup::restore(&st, &id, &file, &task).await
     }))
 }
 

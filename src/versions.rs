@@ -113,11 +113,12 @@ fn adopt_payload(state: &Shared, task: &str, server_dir: &Path, assets: &Path, v
     let result = (|| -> Result<()> {
         let st = state.clone();
         let t = task.to_string();
-        let report = move |label: &str, p: f32| st.task_update(&t, Some(&format!("{label} {:.0}%", p * 100.0)), Some(p));
+        // the server files are small next to Assets.zip: they get the first 10 % of the bar
+        let report = move |label: &str, p: f32, bar: f32| st.task_update(&t, Some(&format!("{label} {:.0}%", p * 100.0)), Some(bar));
         if move_files && std::fs::rename(server_dir, staging.join("Server")).is_ok() {
             // moved in one go
         } else {
-            crate::archive::copy_tree(server_dir, &staging.join("Server"), |p| report("Copying server files…", p))?;
+            crate::archive::copy_tree(server_dir, &staging.join("Server"), |p| report("Copying server files…", p, p * 0.1))?;
         }
         if !(move_files && std::fs::rename(assets, staging.join("Assets.zip")).is_ok()) {
             let mut r = std::fs::File::open(assets)?;
@@ -133,7 +134,8 @@ fn adopt_payload(state: &Shared, task: &str, server_dir: &Path, assets: &Path, v
                 }
                 w.write_all(&buf[..n])?;
                 done += n as u64;
-                report("Copying Assets.zip…", done as f32 / total as f32);
+                let p = done as f32 / total as f32;
+                report("Copying Assets.zip…", p, 0.1 + 0.9 * p);
             }
         }
         write_json(
@@ -333,6 +335,8 @@ pub async fn download_latest(state: &Shared, task: &str, patchline: &str) -> Res
     if !PATCHLINES.contains(&patchline) {
         bail!("unknown patchline {patchline}");
     }
+    let whole = state.task_range(task);
+    state.task_step(task, whole, 0.0, 0.03, "Getting the Hytale downloader…");
     let exe = ensure_downloader(state, task).await?;
     state.task_update(task, Some("Asking Hytale for the latest version…"), None);
     let base = vec!["-patchline".to_string(), patchline.to_string(), "-skip-update-check".to_string()];
@@ -350,8 +354,9 @@ pub async fn download_latest(state: &Shared, task: &str, patchline: &str) -> Res
     let mut args = base;
     args.push("-download-path".into());
     args.push(zip.display().to_string());
-    state.task_update(task, Some("Downloading the server files (several GB)…"), None);
+    state.task_step(task, whole, 0.03, 0.75, "Downloading the server files (several GB)…");
     run_downloader(state, task, &exe, &args).await?;
+    state.task_step(task, whole, 0.75, 1.0, "Extracting…");
     let version = install_zip(state, task, &zip, latest, patchline, "downloader").await;
     let _ = std::fs::remove_file(&zip);
     version
@@ -361,17 +366,24 @@ pub async fn download_latest(state: &Shared, task: &str, patchline: &str) -> Res
 pub async fn install_zip(state: &Shared, task: &str, zip: &Path, known_version: Option<String>, patchline: &str, source: &str) -> Result<String> {
     let extract = state.paths.tmp.join(format!("extract-{}", crate::state::new_id()));
     let (st, t, z, x) = (state.clone(), task.to_string(), zip.to_path_buf(), extract.clone());
-    state.task_update(task, Some("Extracting…"), Some(0.0));
+    let whole = state.task_range(task);
+    state.task_step(task, whole, 0.0, 0.85, "Extracting…");
     let r = tokio::task::spawn_blocking(move || {
+        let mut shown = 0;
         crate::archive::extract_zip(&z, &x, |p| {
-            if ((p * 1000.0) as u32).is_multiple_of(10) {
-                st.task_update(&t, Some(&format!("Extracting… {:.0}%", p * 100.0)), Some(p));
+            let pct = (p * 100.0) as u32;
+            if pct != shown {
+                shown = pct;
+                st.task_update(&t, Some(&format!("Extracting… {pct}%")), Some(p));
             }
         })
     })
     .await?;
     let result = match r {
-        Ok(()) => install_folder(state, task, &extract, known_version, patchline, source, true).await,
+        Ok(()) => {
+            state.task_step(task, whole, 0.85, 1.0, "Adding it to the cache…");
+            install_folder(state, task, &extract, known_version, patchline, source, true).await
+        }
         Err(e) => Err(e),
     };
     let _ = std::fs::remove_dir_all(&extract);

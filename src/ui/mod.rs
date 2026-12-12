@@ -114,7 +114,9 @@ pub fn App() -> Element {
             loop {
                 let changed = tokio::time::timeout(Duration::from_millis(1000), rx.changed()).await.is_ok();
                 // the once-a-second refresh is for uptimes and task timers: skip it when nothing runs
-                if !changed && !st.runtimes.read().values().any(|r| r.status.is_active()) && st.tasks.read().iter().all(|t| t.ended_at.is_some()) {
+                // (a task that just ended still shows its result for a few seconds, then that goes away)
+                let fresh = |t: &crate::state::Task| t.ended_at.is_none_or(|e| crate::state::now_ms() - e < instance::RESULT_SHOWN_MS + 2_000);
+                if !changed && !st.runtimes.read().values().any(|r| r.status.is_active()) && !st.tasks.read().iter().any(fresh) {
                     continue;
                 }
                 // coalesce bursts of console output into one render
@@ -259,9 +261,15 @@ fn TasksPage(tick: u64) -> Element {
     let state = use_state();
     let _ = tick;
     let tasks = state.tasks.read().clone();
+    let finished = tasks.iter().filter(|t| t.ended_at.is_some()).count();
+    let st = state.clone();
     rsx! {
         div { class: "page",
-            PageHeader { title: "Tasks", subtitle: "Downloads, updates, backups and restores running in the background." }
+            PageHeader { title: "Tasks", subtitle: "Downloads, updates, backups and restores running in the background.",
+                if finished > 0 {
+                    button { class: "btn ghost", onclick: move |_| st.clear_finished_tasks(), "Clear finished ({finished})" }
+                }
+            }
             if tasks.is_empty() {
                 Empty { icon: "activity", title: "Nothing has run yet", text: "Downloads, updates and backups show up here with their progress and logs." }
             }

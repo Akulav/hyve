@@ -185,7 +185,7 @@ pub fn create(state: &Shared, req: NewInstance) -> Result<InstanceConfig> {
     let dir = state.paths.server_dir(&inst.id);
     std::fs::create_dir_all(dir.join("mods"))?;
     std::fs::create_dir_all(dir.join("universe").join("worlds"))?;
-    install_version_files(state, &inst.id, &req.version)?;
+    install_version_files(state, &inst.id, &req.version, |_| {})?;
     if let Some(seed) = req.seed {
         create_world(state, &inst.id, "default", Some(seed))?;
     }
@@ -197,27 +197,35 @@ pub fn create(state: &Shared, req: NewInstance) -> Result<InstanceConfig> {
 
 /// Copies `versions/<version>/Server/*` into the instance (jar, AOT cache, licenses), keeping the
 /// instance's own config, worlds and mods.
-pub fn install_version_files(state: &Shared, id: &str, version: &str) -> Result<()> {
+/// Copies a cached version's server files into the instance. `progress` gets 0..1 (Assets.zip is most of it).
+pub fn install_version_files(state: &Shared, id: &str, version: &str, mut progress: impl FnMut(f32)) -> Result<()> {
     let src = versions::server_files(state, version);
     if !src.join("HytaleServer.jar").is_file() {
         bail!("version {version} is not in the cache");
     }
     let dst = state.paths.server_dir(id);
     std::fs::create_dir_all(&dst)?;
-    for entry in std::fs::read_dir(&src)?.flatten() {
+    let entries: Vec<_> = std::fs::read_dir(&src)?.flatten().filter(|e| !PRESERVE.contains(&e.file_name().to_string_lossy().as_ref())).collect();
+    // by size: each entry's share of the bar
+    let size = |p: &Path| if p.is_dir() { crate::archive::walk_files(p).iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum() } else { p.metadata().map(|m| m.len()).unwrap_or(0) };
+    let sizes: Vec<u64> = entries.iter().map(|e| size(&e.path())).collect();
+    let total = sizes.iter().sum::<u64>().max(1) as f32;
+    let mut done = 0u64;
+    progress(0.0);
+    for (entry, n) in entries.iter().zip(sizes) {
         let name = entry.file_name().to_string_lossy().to_string();
-        if PRESERVE.contains(&name.as_str()) {
-            continue;
-        }
         let target = dst.join(&name);
+        let before = done as f32 / total;
         if entry.path().is_dir() {
             if target.exists() {
                 std::fs::remove_dir_all(&target)?;
             }
-            crate::archive::copy_tree(&entry.path(), &target, |_| {})?;
+            crate::archive::copy_tree(&entry.path(), &target, |p| progress(before + p * n as f32 / total))?;
         } else {
-            std::fs::copy(entry.path(), &target).with_context(|| format!("cannot copy {name}"))?;
+            crate::archive::copy_file(&entry.path(), &target, |p| progress(before + p * n as f32 / total)).with_context(|| format!("cannot copy {name}"))?;
         }
+        done += n;
+        progress(done as f32 / total);
     }
     // an AOT cache from another version must not stay behind
     if !src.join("HytaleServer.aot").exists() {

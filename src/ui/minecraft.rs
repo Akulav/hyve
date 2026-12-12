@@ -260,14 +260,15 @@ pub fn McSoftware(id: String, tick: u64) -> Element {
     let state = use_state();
     let toast = use_toast();
     let _ = tick;
-    let Some(inst) = state.instance(&id) else { return rsx! {} };
-    minecraft::ensure_catalog(&state);
-    let cat = state.mc_catalog.read().clone();
-    let (v0, l0, lv0) = (inst.version.clone(), inst.loader, inst.loader_version.clone());
+    let loaded = state.instance(&id);
+    let (v0, l0, lv0) = loaded.as_ref().map(|i| (i.version.clone(), i.loader, i.loader_version.clone())).unwrap_or_default();
     let mut version = use_signal(move || v0);
     let mut loader = use_signal(move || l0);
     let mut loader_version = use_signal(move || lv0);
     let mut snapshots = use_signal(|| false);
+    let Some(inst) = loaded else { return rsx! {} };
+    minecraft::ensure_catalog(&state);
+    let cat = state.mc_catalog.read().clone();
     let l = loader();
     let mut games = cat.game_versions(l, snapshots());
     if !games.contains(&inst.version) && cat.supports(l, &inst.version) != Some(false) {

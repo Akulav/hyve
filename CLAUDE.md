@@ -75,6 +75,8 @@ src/
   browser.rs    Linux desktop mode: Chrome/Chromium/Edge/Brave --app window on its own profile (closing it quits), else default browser
   selfinstall.rs  Linux self-install / update of an installed copy / --install / --uninstall
   ui/           Dioxus components: mod.rs (App, sidebar, toasts, run_job), dashboard, instance (tabs), minecraft (worlds, properties, software), create, versions, settings (+About), widgets
+                (instance.rs `Activity`: the bar under a server's header - running task, Starting estimate from
+                `InstanceConfig::last_start_ms`, Stopping, then the result; hooks go before any early return)
   process.rs    java command line (Hytale / Minecraft launch), spawn (std Command → tokio), console pump + parsing (players, auth link, ready), stop/kill/restart, op
   minecraft.rs  Minecraft: catalog (Mojang/Fabric/Quilt/Forge/NeoForge metadata), install per loader, launch args (run.sh/run.bat parsing), worlds, backup items, EULA
   mcprops.rs    server.properties read/write in place (Java escapes) + the editor's field schema
@@ -83,6 +85,9 @@ src/
   backup.rs     world + mods zips, restore (safety backup first; replaces only the zip's top-level items), import
                 (layout detection; uploads arrive in 16 MiB pieces at /api/instances/{id}/backups/import)
   actions.rs    background tasks: 1-click update (deletes the cached version it leaves if unused), version switch, backup/restore, downloads, Java install
+                (progress: each task has a `range` of the bar; `state.task_step(task, outer, a, b, msg)` starts a step
+                filling a..b of `outer` (read with `task_range` at the step's start), `task_update(.., Some(p))` maps
+                a step's own 0..1 into it and never moves back - nested helpers like backup::create just report 0..1)
   java.rs       Java detection (setting, managed copies, JAVA_HOME, PATH, then vendor/package-manager folders; `java -version` cached per file), Temurin install (Adoptium API)
   sizing.rs     RAM-aware default heap, over-commit warning, GC auto-tuning (`tuned_jvm_flags`: tuned G1, or generational
                 ZGC on Java 21+ / 8+ cores / 6+ GB Minecraft heaps; Hytale stays G1 for its AOT cache; the user's JVM

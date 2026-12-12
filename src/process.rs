@@ -179,7 +179,7 @@ async fn hytale_launch(state: &Shared, id: &str, inst: &InstanceConfig) -> Resul
     let dir = state.paths.server_dir(id);
     if !dir.join("HytaleServer.jar").is_file() {
         if crate::versions::is_complete(state, &inst.version) {
-            crate::instance::install_version_files(state, id, &inst.version)?;
+            crate::instance::install_version_files(state, id, &inst.version, |_| {})?;
         } else {
             bail!("server files for {} are missing - pick a version in the instance settings", inst.version);
         }
@@ -588,6 +588,8 @@ fn patterns(state: &Shared) -> std::sync::Arc<LinePatterns> {
 /// What `on_line` decided to do once the runtime lock is released.
 #[derive(Default)]
 struct Follow {
+    /// the server just became ready, this long after it was started
+    ready_after: Option<u64>,
     start_login: bool,
     open_url: Option<String>,
     persist: bool,
@@ -641,12 +643,16 @@ fn on_line(state: &Shared, id: &str, kind: LogKind, line: &str) {
                 LineEvent::Ready => {
                     if r.status == Status::Starting {
                         r.status = Status::Running;
+                        f.ready_after = r.started_at.map(|t| (crate::state::now_ms() - t).max(0) as u64);
                     }
                 }
             }
         }
         f
     });
+    if let Some(ms) = follow.ready_after {
+        let _ = state.update_instance(id, |i| i.last_start_ms = ms);
+    }
     if let Some(u) = follow.open_url {
         crate::login::auto_open(state, &u);
     }

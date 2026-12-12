@@ -571,7 +571,7 @@ async fn import_chunk(State(web): State<Web>, Path(id): Path<String>, Query(q): 
         return json_err(StatusCode::INTERNAL_SERVER_ERROR, format!("cannot save the upload: {e}"));
     }
     match crate::actions::import_backup(&st, &id, file, q.name) {
-        Ok(_) => axum::Json(serde_json::json!({ "ok": "Uploaded. Importing it now: the backup shows up in the list when it's ready." })).into_response(),
+        Ok(_) => axum::Json(serde_json::json!({ "ok": "Uploaded - importing it now (progress at the top of the page)." })).into_response(),
         Err(e) => json_err(StatusCode::CONFLICT, format!("{e:#}")),
     }
 }

@@ -5,6 +5,30 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+### Added
+- **Every long action shows a progress bar** under the server's header - update, backup, restore, backup
+  import, version switch, Minecraft / Java install - with real percentages: one bar fills from start to end
+  across all of a task's steps (back up, download, install, start), with the current step beside it and its log
+  under Details. Backups count bytes (even inside one huge file), restores and installs too; an installer that
+  says nothing about its progress still moves the bar line by line.
+- **Starting a server shows a bar too**, with an estimate from how long its last start took ("About 6 s left");
+  stopping shows one while the world is saved.
+- When a task ends the bar says so: a green "done" line for a few seconds, or the error in red until you dismiss
+  it (a failure used to vanish without a trace on the server's page).
+- The dashboard's server cards get a thin loading line along their bottom edge while busy; mod and backup
+  uploads show a progress bar.
+- Tasks page: how long each task took, its percentage, and "Clear finished".
+
+### Fixed
+- A backup that was running when Hyve was closed left a hidden half-written `.zip.part` (often GBs) in the
+  backups folder for good: these are removed at start.
+- Restoring a damaged backup made a needless safety backup and then said the restore "failed half way" - the
+  file is now checked first and nothing is touched.
+- The dashboard card's Start / Stop stayed clickable while a task (backup, update) was busy with that server.
+- The Overview's RAM card still said "max … (-Xmx)": it is the server's Max RAM since 0.14.
+- Import errors no longer show Hyve's internal temporary path.
+
 ## [1.1.1] - 2026-12-12
 ### Changed
 - A server's Settings tab is laid out as an even 2 × 2 grid: cards side by side share their height and edges

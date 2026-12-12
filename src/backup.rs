@@ -65,8 +65,9 @@ fn backup_path(state: &Shared, id: &str, file: &str) -> Result<PathBuf> {
 }
 
 /// Zips the instance's world + mods. Works while the server runs (it may be writing: for a
-/// guaranteed-consistent copy, back up while stopped). Returns the file name.
-pub async fn create(state: &Shared, id: &str, label: &str) -> Result<String> {
+/// guaranteed-consistent copy, back up while stopped). Returns the file name. Progress goes to `task`'s
+/// current step.
+pub async fn create(state: &Shared, id: &str, label: &str, task: &str) -> Result<String> {
     let inst = state.instance(id).ok_or_else(|| anyhow!("instance not found"))?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let label = safe_label(label);
@@ -75,16 +76,22 @@ pub async fn create(state: &Shared, id: &str, label: &str) -> Result<String> {
     let zip = state.paths.backup_dir(id).join(&file);
     if state.status(id).is_active() {
         // ask the server to flush chunks first (harmless if the command doesn't exist)
+        // the caller's own wording ("Safety backup…", "Backing up…") comes back after this
+        let said = state.tasks.read().iter().find(|t| t.id == task).map(|t| t.message.clone()).unwrap_or_default();
+        state.task_update(task, Some("Saving the world…"), None);
         let _ = crate::process::send_command(state, id, crate::process::save_command(inst.game));
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        state.task_update(task, Some(&said), None);
     }
+    state.task_update(task, None, Some(0.0));
     let base = state.paths.server_dir(id);
     let z2 = zip.clone();
     let items = data_items(state, id);
+    let (st, t) = (state.clone(), task.to_string());
     // zip_paths writes under a temporary name: a backup that fails half way never shows up in the list
     let count = tokio::task::spawn_blocking(move || {
         let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-        crate::archive::zip_paths(&base, &refs, &z2)
+        crate::archive::zip_paths(&base, &refs, &z2, |p| st.task_update(&t, None, Some(p)))
     })
     .await??;
     state.notify();
@@ -94,16 +101,26 @@ pub async fn create(state: &Shared, id: &str, label: &str) -> Result<String> {
 
 /// Replaces the instance's world + mods with a backup. The server must be stopped; a safety backup of
 /// the current state is made first.
-pub async fn restore(state: &Shared, id: &str, file: &str) -> Result<String> {
+pub async fn restore(state: &Shared, id: &str, file: &str, task: &str) -> Result<String> {
     if state.status(id).is_active() {
         bail!("stop the server before restoring");
     }
     let zip = backup_path(state, id, file)?;
-    let safety = create(state, id, "before-restore").await.context("the safety backup failed, nothing was restored")?;
+    // a damaged or empty file is refused before anything is touched (and before a needless safety backup)
+    let z0 = zip.clone();
+    let items = tokio::task::spawn_blocking(move || top_level_names(&z0)).await?.context("nothing was changed")?;
+    if items.is_empty() {
+        bail!("{file} is empty - nothing was changed");
+    }
+    let whole = state.task_range(task);
+    state.task_step(task, whole, 0.0, 0.45, "Safety backup of the current state…");
+    let safety = create(state, id, "before-restore", task).await.context("the safety backup failed, nothing was restored")?;
+    state.task_step(task, whole, 0.45, 1.0, "Restoring files…");
     let base = state.paths.server_dir(id);
+    let (st, t) = (state.clone(), task.to_string());
     tokio::task::spawn_blocking(move || -> Result<()> {
         // only what the backup holds is replaced: a world-only backup keeps the mods, properties and player lists
-        for item in top_level_names(&zip)? {
+        for item in items {
             let p = base.join(&item);
             if p.is_dir() {
                 std::fs::remove_dir_all(&p)?;
@@ -111,7 +128,7 @@ pub async fn restore(state: &Shared, id: &str, file: &str) -> Result<String> {
                 std::fs::remove_file(&p)?;
             }
         }
-        crate::archive::extract_zip(&zip, &base, |_| {})?;
+        crate::archive::extract_zip(&zip, &base, |p| st.task_update(&t, None, Some(p)))?;
         std::fs::create_dir_all(base.join("mods"))?;
         Ok(())
     })
@@ -228,7 +245,7 @@ pub fn find_layout(dir: &Path, game: Game, level_name: &str) -> Option<Layout> {
 
 /// Turns an uploaded zip into a backup of instance `id` (only the world + mods parts are kept, laid out the
 /// way restore expects). `upload` is deleted afterwards. Returns the backup's file name.
-pub async fn import(state: &Shared, id: &str, upload: PathBuf, original_name: &str) -> Result<String> {
+pub async fn import(state: &Shared, id: &str, upload: PathBuf, original_name: &str, task: &str) -> Result<String> {
     let inst = state.instance(id).ok_or_else(|| anyhow!("instance not found"))?;
     let level_name = match inst.game {
         // a folder name only (server.properties is editable: never a path like `../x`)
@@ -242,12 +259,17 @@ pub async fn import(state: &Shared, id: &str, upload: PathBuf, original_name: &s
     let zip = state.paths.backup_dir(id).join(&file);
     let game = inst.game;
     let (w, z) = (work.clone(), zip.clone());
+    let (st, t) = (state.clone(), task.to_string());
+    let whole = state.task_range(task);
     let result = tokio::task::spawn_blocking(move || -> Result<usize> {
         let unpacked = w.join("unpacked");
         std::fs::create_dir_all(&unpacked)?;
-        let extracted = crate::archive::extract_zip(&upload, &unpacked, |_| {});
+        st.task_step(&t, whole, 0.0, 0.5, "Unpacking the archive…");
+        let extracted = crate::archive::extract_zip(&upload, &unpacked, |p| st.task_update(&t, None, Some(p)));
         let _ = std::fs::remove_file(&upload);
-        extracted.context("that file is not a zip archive")?;
+        if extracted.is_err() {
+            bail!("that file is not a zip archive (or it is damaged)");
+        }
         let what = match game {
             Game::Hytale => "a Hytale server backup (no universe/ or mods/ folder in it)",
             Game::Minecraft => "a Minecraft server backup (no world with a level.dat, mods/ or server.properties in it)",
@@ -256,16 +278,18 @@ pub async fn import(state: &Shared, id: &str, upload: PathBuf, original_name: &s
         if let Some(dir) = z.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        st.task_step(&t, whole, 0.5, 1.0, "Packing it as a backup…");
+        let report = |p| st.task_update(&t, None, Some(p));
         match layout.wrap {
             None => {
                 let refs: Vec<&str> = layout.items.iter().map(String::as_str).collect();
-                crate::archive::zip_paths(&layout.root, &refs, &z)
+                crate::archive::zip_paths(&layout.root, &refs, &z, report)
             }
             Some(name) => {
                 let staged = w.join("staged");
                 std::fs::create_dir_all(&staged)?;
                 std::fs::rename(&layout.root, staged.join(&name)).context("cannot arrange the backup")?;
-                crate::archive::zip_paths(&staged, &[name.as_str()], &z)
+                crate::archive::zip_paths(&staged, &[name.as_str()], &z, report)
             }
         }
     })
@@ -338,7 +362,7 @@ mod tests {
         assert!(find_layout(&tree(&["readme.txt"]), Game::Minecraft, "world").is_none());
         // restore replaces only what a backup holds
         let z = m.join("only-world.zip");
-        crate::archive::zip_paths(&m, &["world", "server.properties"], &z).unwrap();
+        crate::archive::zip_paths(&m, &["world", "server.properties"], &z, |_| {}).unwrap();
         assert_eq!(top_level_names(&z).unwrap(), vec!["server.properties", "world"]);
         for x in [d, u, w, m] {
             let _ = std::fs::remove_dir_all(x);

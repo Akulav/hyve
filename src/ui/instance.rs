@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 
-use super::{Banner, ConfirmButton, Empty, Icon, Linkified, LoginCard, Meter, Page, PanelHead, Spark, Stat, TaskCard, run_job, use_state, use_toast};
+use super::{Banner, ConfirmButton, Empty, Icon, Linkified, LoginCard, Meter, Page, PanelHead, Spark, Stat, run_job, use_state, use_toast};
 use crate::state::{Game, Loader, LogKind, Mode, Status, human_bytes, human_duration, now_ms};
 use crate::{actions, backup, instance, process};
 
@@ -107,7 +107,7 @@ pub fn InstancePage(id: String, nav: Signal<Page>, tick: u64) -> Element {
                     }
                 }
             }
-            if let Some(t) = task { TaskCard { task: t, expanded: true } }
+            Activity { id: id.clone(), tick }
             nav { class: "tabs",
                 for (t, label, icon) in tabs(inst.game) {
                     button { key: "{label}", class: if current == t { "tab active" } else { "tab" }, title: "{label}", onclick: move |_| tab.set(t),
@@ -126,6 +126,124 @@ pub fn InstancePage(id: String, nav: Signal<Page>, tick: u64) -> Element {
                 Tab::Backups => rsx! { Backups { id: id.clone(), tick } },
                 Tab::Settings => rsx! { InstanceSettings { id: id.clone(), nav, tick } },
             }
+        }
+    }
+}
+
+/// How long a finished task's "done" line stays under the header.
+pub const RESULT_SHOWN_MS: i64 = 8_000;
+
+/// What the server is busy with, as one slim bar under the header: a running task (update, backup,
+/// restore, install… - with its real progress and, on demand, its log), or a start / stop.
+#[component]
+fn Activity(id: String, tick: u64) -> Element {
+    let state = use_state();
+    let _ = tick;
+    // hooks first, always in the same order (the branches below return early)
+    let mut open = use_signal(|| false);
+    let mut dismissed = use_signal(String::new);
+    if let Some(t) = state.running_task_for(&id) {
+        let tail: Vec<String> = if open() { t.log.iter().rev().take(80).rev().cloned().collect() } else { Vec::new() };
+        let has_log = !t.log.is_empty();
+        return rsx! {
+            div { class: "activity glass",
+                ActivityHead { title: t.title.clone(), message: t.message.clone(), value: t.progress,
+                    if has_log {
+                        button { class: "btn ghost xs", onclick: move |_| open.toggle(), if open() { "Hide details" } else { "Details" } }
+                    }
+                }
+                if let Some(l) = t.login.clone() {
+                    LoginCard { title: "Sign in to Hytale", url: l.url, code: l.code,
+                        note: "Open the page, check that the code matches and approve with the Hytale account that owns the game. The login is saved, so this is a one-time step." }
+                } else {
+                    super::Progress { value: t.progress }
+                }
+                if !tail.is_empty() {
+                    pre { class: "task-log",
+                        for (i, l) in tail.into_iter().enumerate() { div { key: "{i}", Linkified { text: l } } }
+                    }
+                }
+            }
+        };
+    }
+    let Some(inst) = state.instance(&id) else { return rsx! {} };
+    let (status, started, needs_auth) = state.with_runtime(&id, |r| (r.status, r.started_at, r.needs_auth));
+    // the last task's result: "done" for a few seconds, a failure until it is dismissed
+    let last = state.tasks.read().iter().find(|t| t.instance.as_deref() == Some(id.as_str())).cloned();
+    if !matches!(status, Status::Starting | Status::Stopping)
+        && let Some(t) = last
+        && let Some(ended) = t.ended_at
+        && dismissed() != t.id
+    {
+        let age = now_ms() - ended;
+        let failed = t.status == crate::state::TaskStatus::Failed;
+        if (failed && age < 30 * 60_000) || (!failed && age < RESULT_SHOWN_MS) {
+            let tail: Vec<String> = if open() { t.log.iter().rev().take(80).rev().cloned().collect() } else { Vec::new() };
+            let has_log = !t.log.is_empty();
+            let tid = t.id.clone();
+            return rsx! {
+                div { class: if failed { "activity glass failed" } else { "activity glass done" },
+                    div { class: "activity-head",
+                        span { class: if failed { "result-icon bad" } else { "result-icon good" }, if failed { "!" } else { "✓" } }
+                        b { class: "activity-title", "{t.title}" }
+                        span { class: "activity-msg", title: "{t.message}", Linkified { text: t.message.clone() } }
+                        if has_log {
+                            button { class: "btn ghost xs", onclick: move |_| open.toggle(), if open() { "Hide details" } else { "Details" } }
+                        }
+                        button { class: "btn ghost xs", title: "Dismiss", onclick: move |_| dismissed.set(tid.clone()), "✕" }
+                    }
+                    if !tail.is_empty() {
+                        pre { class: "task-log",
+                            for (i, l) in tail.into_iter().enumerate() { div { key: "{i}", Linkified { text: l } } }
+                        }
+                    }
+                }
+            };
+        }
+    }
+    match status {
+        Status::Starting => {
+            let elapsed = started.map(|t| (now_ms() - t).max(0) as f32).unwrap_or(0.0);
+            let known = inst.last_start_ms > 0;
+            // no history yet: a typical first start
+            let est = if known { inst.last_start_ms as f32 } else if inst.game == Game::Hytale { 45_000.0 } else { 30_000.0 };
+            let value = if elapsed < est { 0.92 * elapsed / est } else { 0.92 + 0.07 * (1.0 - (-(elapsed - est) / est).exp()) };
+            let left = ((est - elapsed) / 1000.0).ceil();
+            let message = if needs_auth {
+                "Waiting for the Hytale sign-in…".to_string()
+            } else if !known {
+                "First start - this can take a minute.".to_string()
+            } else if left >= 1.0 {
+                format!("About {left:.0} s left (the last start took {:.0} s)", est / 1000.0)
+            } else {
+                "Taking a little longer than last time…".to_string()
+            };
+            rsx! {
+                div { class: "activity glass",
+                    ActivityHead { title: format!("Starting {}", inst.name), message, value: Some(value) }
+                    div { class: "progress smooth", div { class: "bar", style: "width: {(value * 100.0).round()}%" } }
+                }
+            }
+        }
+        Status::Stopping => rsx! {
+            div { class: "activity glass",
+                ActivityHead { title: format!("Stopping {}", inst.name), message: "Saving the world and shutting down…", value: None }
+                super::Progress { value: None }
+            }
+        },
+        _ => rsx! {},
+    }
+}
+
+#[component]
+fn ActivityHead(title: String, message: String, value: Option<f32>, children: Element) -> Element {
+    rsx! {
+        div { class: "activity-head",
+            span { class: "spinner" }
+            b { class: "activity-title", "{title}" }
+            span { class: "activity-msg", title: "{message}", Linkified { text: message.clone() } }
+            if let Some(v) = value { span { class: "activity-pct", "{(v.clamp(0.0, 1.0) * 100.0).floor()}%" } }
+            {children}
         }
     }
 }
@@ -214,7 +332,7 @@ fn Overview(id: String, tick: u64, tab: Signal<Tab>) -> Element {
         }
         div { class: "stats",
             Stat { icon: "cpu", label: "CPU", value: format!("{cpu:.1}%"), sub: "of the whole machine", Spark { values: cpu_hist, max: 100.0, class: "violet" } }
-            Stat { icon: "ram", label: "RAM", value: if ram > 0 { format!("{:.2} GB", ram as f32 / 1024.0) } else { "—".to_string() }, sub: format!("max {} GB (-Xmx)", inst.max_memory_mb / 1024),
+            Stat { icon: "ram", label: "RAM", value: if ram > 0 { format!("{:.2} GB", ram as f32 / 1024.0) } else { "—".to_string() }, sub: format!("of {} GB Max RAM", inst.max_memory_mb / 1024),
                 Spark { values: ram_hist, max: inst.max_memory_mb as f32 * 1.15, class: "cyan" }
             }
             Stat { icon: "users", label: "Players", value: format!("{}", players.len()), sub: if players.is_empty() { "nobody online".to_string() } else { players.join(", ") },
@@ -658,11 +776,25 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
     let state = use_state();
     let toast = use_toast();
     let _ = tick;
-    let Some(inst) = state.instance(&id) else { return rsx! {} };
+    // every hook before any early return (Dioxus needs them in the same order on every render)
+    let loaded = state.instance(&id);
     // the form edits a copy; Save writes it back
-    let mut form = use_signal(|| inst.clone());
+    let mut form = use_signal(|| loaded.clone().unwrap_or_default());
     let mut del_backups = use_signal(|| false);
-    let mut new_version = use_signal(|| inst.version.clone());
+    let mut new_version = use_signal(|| loaded.as_ref().map(|i| i.version.clone()).unwrap_or_default());
+    // the Javas on this computer, looked up once per visit (on the main runtime: it runs `java -version`)
+    let mut javas = use_signal(|| None::<Vec<crate::java::FoundJava>>);
+    let s_java = state.clone();
+    use_hook(move || {
+        let st = s_java.clone();
+        let h = st.rt.spawn({
+            let st = st.clone();
+            async move { crate::java::list_all(&st).await }
+        });
+        spawn(async move { javas.set(Some(h.await.unwrap_or_default())) });
+    });
+    let mut custom_java = use_signal(|| false);
+    let Some(inst) = loaded else { return rsx! {} };
     let versions = crate::versions::list(&state);
     let running = state.status(&id).is_active();
     let f = form();
@@ -682,18 +814,6 @@ fn InstanceSettings(id: String, nav: Signal<Page>, tick: u64) -> Element {
             format!("{cores} cores: {}. Keeps the server within Max RAM.", crate::sizing::collector(inst.game, cores, f.max_memory_mb, java).describe())
         }
     };
-    // the Javas on this computer, looked up once per visit (on the main runtime: it runs `java -version`)
-    let mut javas = use_signal(|| None::<Vec<crate::java::FoundJava>>);
-    let s_java = state.clone();
-    use_hook(move || {
-        let st = s_java.clone();
-        let h = st.rt.spawn({
-            let st = st.clone();
-            async move { crate::java::list_all(&st).await }
-        });
-        spawn(async move { javas.set(Some(h.await.unwrap_or_default())) });
-    });
-    let mut custom_java = use_signal(|| false);
     let need_java = if hytale { crate::java::REQUIRED_MAJOR } else { inst.java_major.max(8) };
     let found = javas().unwrap_or_default();
     let java_path = f.java_path.trim().to_string();
