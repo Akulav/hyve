@@ -1,3 +1,10 @@
+/* Geist and Geist Mono (SIL Open Font License, see assets/fonts/OFL.txt), the font of AutoNode, embedded in Hyve. */
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/assets/fonts/geist.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/assets/fonts/geist-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/assets/fonts/geist-mono.woff2') format('woff2'); }
+
 /* Hyve - dark theme in auto-node's design language (Akulav's apps share it). Made by Akulav.
    One token set, one spacing scale, one control height: every page is built from the same shapes. */
 :root {
@@ -44,7 +51,7 @@ body {
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "cv11", "ss01";
+  font-feature-settings: "ss01";
 }
 body::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -169,6 +176,8 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .btn.sm { min-height: 30px; padding: 0 11px; font-size: 12.5px; border-radius: var(--radius-xs); }
 .btn.block { width: 100%; }
 .btn.copied { color: var(--green); }
+.btn.icon-only { padding: 0; width: 30px; }
+.btn.ghost.icon-only:hover:not(:disabled) { color: var(--red); background: var(--red-soft); }
 
 /* ---- inputs ---------------------------------------------------------------------------------- */
 .input {
@@ -195,7 +204,6 @@ textarea.input { min-height: 90px; resize: vertical; }
 .panel.save-bar { display: flex; flex-direction: row; align-items: center; gap: 10px; margin-top: var(--gap); padding-top: 14px; padding-bottom: 14px; }
 .panel.save-bar > .grow { flex: 1; margin: 0; }
 .form > .field-note { display: block; margin: -4px 0 14px; }
-.section-gap { margin-top: var(--gap); }
 .grid2.settings { align-items: start; }
 /* server Settings tab: two columns of compact cards, one screen on a laptop */
 /* a 2 x 2 grid: cards in a row share their height, so every edge lines up */
@@ -225,11 +233,7 @@ textarea.input { min-height: 90px; resize: vertical; }
 .form > .row.bottom > .check { min-height: 38px; display: flex; align-items: center; }
 .checks2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
 @media (max-width: 760px) { .checks2 { grid-template-columns: 1fr; } }
-.kv.spaced { margin-bottom: 16px; }
-.panel.danger-bar { display: flex; flex-direction: row; align-items: center; gap: 16px; margin-top: var(--gap); }
-.panel.danger-bar h3 { border: 0; padding: 0; margin: 0 0 4px; }
-.panel.danger-bar p { margin: 0; }
-@media (max-width: 760px) { .panel.danger-bar, .panel.save-bar { flex-wrap: wrap; } }
+@media (max-width: 760px) { .panel.save-bar { flex-wrap: wrap; } }
 .row.end { justify-content: flex-end; margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--border); }
 .form > .row:not(.end) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; margin-bottom: 14px; }
 .form > .row:not(.end) > .field { margin-bottom: 0; }
@@ -322,8 +326,6 @@ textarea.input { min-height: 90px; resize: vertical; }
 .panel-desc { margin: -6px 0 14px; font-size: 12.5px; color: var(--muted); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
 .grid2.wide-left { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
-.col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .empty { padding: 48px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .empty-icon { display: grid; place-content: center; width: 64px; height: 64px; border-radius: 18px; background: var(--accent-soft); margin-bottom: 6px; }
 .empty-icon .ico { width: 30px; height: 30px; color: var(--accent); }
@@ -386,6 +388,7 @@ textarea.input { min-height: 90px; resize: vertical; }
 .table tbody tr { transition: background .12s; }
 .table tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
 .table tr.dim td { opacity: .5; }
+.table.backups td:first-child .pill { margin-left: 8px; }
 .table td.file { max-width: 0; width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .list li { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--well); border: 1px solid var(--border); }
@@ -504,16 +507,14 @@ textarea.input { min-height: 90px; resize: vertical; }
 .glance-tile b { font-size: 20px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .glance-tile span { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
 
-/* ---- versions: three identical source cards -------------------------------------------------- */
-.source { align-items: center; text-align: center; gap: 10px; }
-.source > h3 { border: 0; padding: 0; margin: 2px 0 0; justify-content: center; }
-.source > p { margin: 0; min-height: 52px; color: var(--muted); }
+/* ---- versions: the downloader, one row ------------------------------------------------------- */
+.source-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; }
+.source-text h3 { border: 0; padding: 0; margin: 0 0 4px; }
+.source-text p { margin: 0 0 10px; }
+.source-text .account-row { margin: 0; }
 .source-icon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-content: center; background: var(--accent-soft); color: var(--accent); }
 .source-icon .ico { width: 22px; height: 22px; }
-.source-body { width: 100%; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
-.source-body .account-row { justify-content: center; margin: 0; }
-.source-actions { width: 100%; margin-top: auto; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-.source-actions .btn { width: 100%; min-width: 0; padding: 0 8px; white-space: normal; line-height: 1.2; }
+.source-actions { display: flex; flex-direction: column; gap: 8px; min-width: 170px; }
 
 /* ---- Hytale account -------------------------------------------------------------------------- */
 .account-state { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: var(--radius-md); background: var(--well); border: 1px solid var(--border); }
@@ -538,7 +539,6 @@ textarea.input { min-height: 90px; resize: vertical; }
 .update-cell.bad > b { color: var(--amber); }
 .update-title { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .danger-zone { border-color: var(--red-line); }
-.sticky-save { position: sticky; bottom: 0; padding: 12px 0; }
 
 /* ---- toasts & connection hint ---------------------------------------------------------------- */
 .toast {
@@ -582,20 +582,19 @@ body.locked { display: grid; place-content: center; min-height: 100vh; padding: 
 }
 @media (max-width: 1100px) {
   .content { padding: 28px 28px 40px; }
-  .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tab .tab-label { display: none; }
   .tab .ico { width: 18px; height: 18px; }
 }
 @media (max-width: 1000px) {
   .props-grid { grid-template-columns: 1fr; }
-  .source > p { min-height: 0; }
+  .source-row { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
   .sidebar, .sidebar.glass { border-right: 0; border-bottom: 1px solid var(--border); }
   .nav { max-height: 260px; }
   .content { overflow: visible; padding: 22px 16px 40px; }
-  .grid2, .grid2.wide-left, .grid3 { grid-template-columns: 1fr; }
+  .grid2, .grid2.wide-left { grid-template-columns: 1fr; }
   .inst-header { flex-direction: column; align-items: stretch; }
   .action-bar { justify-content: center; }
 }

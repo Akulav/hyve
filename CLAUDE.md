@@ -32,7 +32,7 @@ The owner wants every change set to ship as a release. For **every** change (fea
   `cargo build --no-default-features` (no native window: desktop mode uses `browser.rs` like Linux always does).
   `run.bat` builds release + setup into `dist\` and launches.
 - git is not on PATH: use GitHub Desktop's `%LOCALAPPDATA%\GitHubDesktop\app-*\resources\app\git\cmd\git.exe`.
-- `assets/` (style.css, app.js, logo.svg, icon.png) are **embedded at compile time**: rebuild after editing them.
+- `assets/` (style.css, app.js, logo.svg, icon.png, fonts/*.woff2) are **embedded at compile time**: rebuild after editing them.
 - Icons: `scripts\make-icons.ps1` draws `assets/icon.png`, `icon.ico` (System.Drawing).
 - Linux never links GTK/WebKit (wry/tao are `cfg(windows)` deps): one Linux binary for desktops
   and servers. Linux-only code (`cfg(target_os = "linux")` in process.rs / selfinstall.rs / main.rs, `cfg(unix)` in
@@ -81,10 +81,12 @@ src/
   minecraft.rs  Minecraft: catalog (Mojang/Fabric/Quilt/Forge/NeoForge metadata), install per loader, launch args (run.sh/run.bat parsing), worlds, backup items, EULA
   mcprops.rs    server.properties read/write in place (Java escapes) + the editor's field schema
   instance.rs   create/delete, version files copy, worlds (seed configs), mods
-  versions.rs   version cache, Hytale Downloader CLI, zip/folder import (the launcher import was removed in 0.13.5)
+  versions.rs   version cache, Hytale Downloader CLI (the only source: zip/folder import was removed in 1.3.0, the launcher
+                import in 0.13.5 - servers move in as a backup import + Restore)
   backup.rs     world + mods zips, restore (safety backup first; replaces only the zip's top-level items), import
-                (layout detection; uploads arrive in 16 MiB pieces at /api/instances/{id}/backups/import)
-  actions.rs    background tasks: 1-click update (deletes the cached version it leaves if unused), version switch, backup/restore, downloads, Java install
+                (layout detection; uploads arrive in 16 MiB pieces at /api/instances/{id}/backups/import, written one at a
+                time; a repeated piece gets 409 + `have` and app.js resumes from there, retrying a piece 5 times)
+  actions.rs    background tasks: 1-click update (deletes the cached version it leaves if unused), version switch, backup/restore/import, downloads, Java install
                 (progress: each task has a `range` of the bar; `state.task_step(task, outer, a, b, msg)` starts a step
                 filling a..b of `outer` (read with `task_range` at the step's start), `task_update(.., Some(p))` maps
                 a step's own 0..1 into it and never moves back - nested helpers like backup::create just report 0..1)
@@ -105,7 +107,8 @@ src/
                 logs the cgroup breakdown (systemd's MemoryCurrent, shown by AutoNode, counts file cache)
   updater.rs    GitHub releases check, SHA-256 verified install, Windows setup / Unix swap + relaunch
   archive.rs    zip extract/pack, tree copy; download.rs HTTP download with task progress
-assets/         style.css (dark theme in the tokens shared by Akulav's apps, from auto-node's app.css: tokens in the first :root, spacing scale in the second), app.js (drag & drop uploads, connection hint), logo.svg, icons
+assets/         style.css (dark theme in the tokens shared by Akulav's apps, from auto-node's app.css: tokens in the first :root, spacing scale in the second), app.js (drag & drop uploads, connection hint), logo.svg, icons,
+                fonts/ (Geist + Geist Mono woff2 from auto-node, OFL; embedded with include_bytes, served at /assets/fonts/*)
 installer/      hyve.iss
 scripts/        bump-version.ps1, make-icons.ps1
 ```

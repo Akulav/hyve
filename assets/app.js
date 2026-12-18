@@ -95,8 +95,24 @@
       };
       show(0);
       return post(base + "&offset=" + offset, f.slice(offset, end), function (done) { show(done); })
-        .then(reply)
-        .then(function () { offset = end; return next(); });
+        .then(function (j) {
+          // the server says where it is (a retried piece that had already landed): carry on from there
+          if (j._status === 409 && typeof j.have === "number" && j.have >= 0 && j.have <= f.size) { offset = j.have; tries = 0; return next(); }
+          if (j._status >= 500 && tries < 5) return retry();
+          reply(j);
+          offset = end; tries = 0;
+          return next();
+        }, function (e) {
+          if (tries < 5) return retry();
+          throw e;
+        });
+    }
+    // a dropped connection or a busy server doesn't lose a big upload: the piece is sent again (5 times at most)
+    var tries = 0;
+    function retry() {
+      tries++;
+      setStatus(sid, "Connection trouble - trying again (" + tries + " of 5)…", "busy");
+      return new Promise(function (r) { setTimeout(r, 1500 * tries); }).then(next);
     }
     next().catch(function (e) { setStatus(sid, "Import failed: " + (e.message || e), "err"); });
   }

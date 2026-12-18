@@ -1,5 +1,4 @@
-//! Server versions: download with the official Hytale downloader, import a zip or folder,
-//! and the local cache.
+//! Server versions: download with the official Hytale downloader, and the local cache.
 
 use dioxus::prelude::*;
 
@@ -12,11 +11,10 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
     let state = use_state();
     let toast = use_toast();
     let _ = tick;
-    let mut path = use_signal(String::new);
     let list = versions::list(&state);
     let instances = state.instances.read().clone();
     let tasks: Vec<_> = state.tasks.read().iter().filter(|t| t.instance.is_none() && (t.status == TaskStatus::Running || crate::state::now_ms() - t.ended_at.unwrap_or(0) < 120_000)).cloned().collect();
-    let (s1, s2, s3, s4) = (state.clone(), state.clone(), state.clone(), state.clone());
+    let (s1, s2, s4) = (state.clone(), state.clone(), state.clone());
     let signed_in = versions::downloader_signed_in(&state);
     let mc_jars = crate::minecraft::cached_jars(&state);
 
@@ -24,42 +22,27 @@ pub fn VersionsPage(nav: Signal<Page>, tick: u64) -> Element {
         div { class: "page",
             PageHeader { title: "Server versions", subtitle: "Hytale server builds cached on this machine. Every instance picks one; updating is one click and removes the version it leaves if nothing else uses it." }
             for t in tasks { TaskCard { key: "{t.id}", task: t, expanded: true } }
-            div { class: "grid2",
-                div { class: "panel glass source",
-                    div { class: "source-icon", Icon { name: "download" } }
+            div { class: "panel glass source-row",
+                div { class: "source-icon", Icon { name: "download" } }
+                div { class: "source-text",
                     h3 { "Official downloader" }
                     p { class: "muted small", "Fetched and run for you. The first time, approve a sign-in code with the Hytale account that owns the game - no token to paste." }
-                    div { class: "source-body",
+                    div { class: "account-row",
                         if signed_in {
-                            div { class: "account-row",
-                                span { class: "pill running sm", "Signed in" }
-                                span { class: "muted small grow", "login saved" }
-                                ConfirmButton { label: "Sign out", confirm: "Forget it?", class: "sm ghost", disabled: false,
-                                    onconfirm: move |_| toast.result(versions::downloader_sign_out(&s4), "Signed out - the next download asks again")
-                                }
+                            span { class: "pill running sm", "Signed in" }
+                            span { class: "muted small", "login saved" }
+                            ConfirmButton { label: "Sign out", confirm: "Forget it?", class: "sm ghost", disabled: false,
+                                onconfirm: move |_| toast.result(versions::downloader_sign_out(&s4), "Signed out - the next download asks again")
                             }
                         } else {
-                            div { class: "account-row",
-                                span { class: "pill sm", "Not signed in" }
-                                span { class: "muted small grow", "asked on the first download" }
-                            }
+                            span { class: "pill sm", "Not signed in" }
+                            span { class: "muted small", "asked on the first download" }
                         }
                     }
-                    div { class: "source-actions",
-                        button { class: "btn primary", onclick: move |_| { actions::download_version(&s1, "release"); toast.ok("Download started"); }, "Latest release" }
-                        button { class: "btn", onclick: move |_| { actions::download_version(&s2, "pre-release"); toast.ok("Download started"); }, "Pre-release" }
-                    }
                 }
-                div { class: "panel glass source",
-                    div { class: "source-icon", Icon { name: "archive" } }
-                    h3 { "Zip or folder" }
-                    p { class: "muted small", "A path on the machine running Hyve: a server zip, or a folder with Server/ and Assets.zip." }
-                    div { class: "source-body",
-                        input { class: "input mono", placeholder: "/srv/hytale/game.zip", value: "{path}", oninput: move |e| path.set(e.value()) }
-                    }
-                    div { class: "source-actions",
-                        button { class: "btn", disabled: path().trim().is_empty(), onclick: move |_| { toast.result(actions::import_path(&s3, &path()), "Import started"); }, "Import" }
-                    }
+                div { class: "source-actions",
+                    button { class: "btn primary", onclick: move |_| { actions::download_version(&s1, "release"); toast.ok("Download started"); }, Icon { name: "download" } "Latest release" }
+                    button { class: "btn", onclick: move |_| { actions::download_version(&s2, "pre-release"); toast.ok("Download started"); }, "Pre-release" }
                 }
             }
             div { class: "panel glass",

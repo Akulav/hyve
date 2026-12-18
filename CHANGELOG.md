@@ -5,6 +5,33 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-19
+### Changed
+- **New font: Geist** (the one AutoNode uses), built into Hyve so it looks the same on every machine - it was
+  named in the style but never shipped, so most systems fell back to Segoe UI / Inter.
+- **Backups list, less cluttered:** the file name column is gone (it shows on hover), Delete is a small trash
+  icon, and the confirmation replaces the row's buttons instead of sitting next to them. Restore only shows
+  when it can be used - it disappears while the server runs or another task works on it.
+- Server versions: the official downloader is one compact row instead of a large card.
+
+### Removed
+- Importing a Hytale server version from a zip or folder path (Server versions page). Make an instance with the
+  official downloader, then bring your world in with a backup import and Restore.
+
+### Fixed
+- A backup upload no longer fails because of one dropped connection: each 16 MiB piece is sent again (up to 5
+  times, waiting a little longer each time), and the upload resumes where the server says it is. Pieces are
+  written one at a time, so a piece sent twice can't be appended twice and corrupt the upload.
+- Uploading a mod that replaces a disabled one of the same name deleted the disabled copy even when saving the
+  new one failed (e.g. a running server on Windows holding the jar); the error now says to stop the server.
+- A world could be deleted while a backup, restore or update of that server was running.
+- Less disk work while a panel is open: the dashboard listed the whole version cache (reading every version's
+  details) on each refresh just to know whether one exists; it now only checks that one is there.
+
+### Cleanup
+- Removed what was left of old code: the zip / folder version import and its copy mode, the launcher-layout
+  wording, and unused style rules (three-column grid, danger bar, sticky save, spacing helpers).
+
 ## [1.2.0] - 2026-12-12
 ### Added
 - **Every long action shows a progress bar** under the server's header - update, backup, restore, backup

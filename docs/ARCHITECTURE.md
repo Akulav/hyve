@@ -64,11 +64,11 @@ password and every session.
 | `instance.rs` | Creating instances, their settings, worlds (with seeds), mods and version files |
 | `minecraft.rs` | Minecraft Java Edition: version and loader catalogs, installing vanilla / Fabric / Quilt / Forge / NeoForge, the launch command, worlds, backup contents |
 | `mcprops.rs` | `server.properties` read and written in place (comments and key order kept), and the settings the UI shows as controls |
-| `versions.rs` | The local cache of Hytale server versions (`data/versions/<v>/`): instances copy `Server/` and share the ~3 GB `Assets.zip` |
+| `versions.rs` | The local cache of Hytale server versions (`data/versions/<v>/`, filled only by the official downloader): instances copy `Server/` and share the ~3 GB `Assets.zip` |
 | `account.rs`, `login.rs` | The Hytale account: one OAuth device sign-in for every server (token passthrough), and reading the downloader's sign-in prompts |
 | `java.rs` | Java for the servers: Java 25 for Hytale, each Minecraft version's own; Eclipse Temurin installed from the Adoptium API |
 | `process.rs` | Builds the `java` command, spawns it, pumps its console into the log, reads players and prompts, sends commands, stops and kills |
-| `actions.rs` | Multi-step background tasks: 1-click update, version switch, backup / restore, downloads and imports, Java install |
+| `actions.rs` | Multi-step background tasks: 1-click update, version switch, backup / restore / backup import, downloads, Java install |
 | `backup.rs`, `archive.rs` | Zip backups of "world + mods + configs" in `data/backups/<instance>/`; extraction that stays inside its target |
 | `telemetry.rs` | Every 2 s: the machine's CPU / RAM and each server's CPU / RAM / players |
 | `net.rs` | The addresses players connect to: the LAN address, and the public IP (api.ipify.org, every 30 min) |

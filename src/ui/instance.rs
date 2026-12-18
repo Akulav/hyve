@@ -700,6 +700,7 @@ fn Backups(id: String, tick: u64) -> Element {
     let _ = tick;
     let mut label = use_signal(String::new);
     let list = backup::list(&state, &id);
+    let has_backups = !list.is_empty();
     let running = state.status(&id).is_active();
     let busy = state.running_task_for(&id).is_some();
     let desktop = state.mode == Mode::Desktop;
@@ -741,32 +742,56 @@ fn Backups(id: String, tick: u64) -> Element {
         div { class: "panel glass",
             h3 { "Backups ({list.len()})" }
             if list.is_empty() { p { class: "muted", "No backups yet." } }
-            table { class: "table",
+            table { class: "table backups",
                 tbody {
                     for b in list {
-                        {
-                            let (s2, s3, i2, i3, f2, f3) = (state.clone(), state.clone(), id.clone(), id.clone(), b.file.clone(), b.file.clone());
-                            let when = crate::state::fmt_time(b.created);
-                            rsx! {
-                                tr { key: "{b.file}",
-                                    td { b { "{when}" } if !b.label.is_empty() { span { class: "pill sm", "{b.label}" } } }
-                                    td { class: "muted mono small file", title: "{b.file}", "{b.file}" }
-                                    td { class: "muted nowrap", "{human_bytes(b.size)}" }
-                                    td { class: "right nowrap",
-                                        ConfirmButton { label: "Restore", confirm: "Replace the current world + mods?", class: "sm", disabled: running || busy,
-                                            onconfirm: move |_| toast.result(actions::restore(&s2, &i2, f2.clone()), "Restore started")
-                                        }
-                                        ConfirmButton { label: "Delete", confirm: "Delete?", class: "sm ghost danger-text", disabled: false,
-                                            onconfirm: move |_| toast.result(backup::delete(&s3, &i3, &f3), "Backup deleted")
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        BackupRow { key: "{b.file}", id: id.clone(), file: b.file.clone(), label: b.label.clone(), created: b.created, size: b.size, can_restore: !running && !busy }
                     }
                 }
             }
-            if running && !busy { p { class: "muted small", "Stop the server to restore a backup." } }
+            if running && has_backups { p { class: "muted small", "Stop the server to restore a backup." } }
+        }
+    }
+}
+
+/// One backup: Restore (only while it can run) and a small delete; a confirmation replaces both.
+#[component]
+fn BackupRow(id: String, file: String, label: String, created: i64, size: u64, can_restore: bool) -> Element {
+    let state = use_state();
+    let toast = use_toast();
+    // None, or Some(true) = asking to restore, Some(false) = asking to delete
+    let mut asking = use_signal(|| None::<bool>);
+    let when = crate::state::fmt_time(created);
+    let (s1, s2, i1, i2, f1, f2) = (state.clone(), state.clone(), id.clone(), id, file.clone(), file.clone());
+    rsx! {
+        tr {
+            td { title: "{file}", b { "{when}" } if !label.is_empty() { span { class: "pill sm", "{label}" } } }
+            td { class: "muted nowrap", "{human_bytes(size)}" }
+            td { class: "right nowrap",
+                match asking() {
+                    Some(restore) => rsx! {
+                        span { class: "confirm",
+                            span { class: "confirm-q", if restore { "Replace the current world + mods?" } else { "Delete this backup?" } }
+                            button { class: "btn danger sm",
+                                onclick: move |_| {
+                                    asking.set(None);
+                                    if restore {
+                                        toast.result(actions::restore(&s1, &i1, f1.clone()), "Restore started");
+                                    } else {
+                                        toast.result(backup::delete(&s2, &i2, &f2), "Backup deleted");
+                                    }
+                                },
+                                "Yes"
+                            }
+                            button { class: "btn ghost sm", onclick: move |_| asking.set(None), "No" }
+                        }
+                    },
+                    None => rsx! {
+                        if can_restore { button { class: "btn sm", onclick: move |_| asking.set(Some(true)), Icon { name: "restart" } "Restore" } }
+                        button { class: "btn sm ghost icon-only", title: "Delete this backup", onclick: move |_| asking.set(Some(false)), Icon { name: "trash" } }
+                    },
+                }
+            }
         }
     }
 }

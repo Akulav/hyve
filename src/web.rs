@@ -33,6 +33,9 @@ const COOKIE: &str = "hyve_session";
 const STYLE: &str = include_str!("../assets/style.css");
 const APP_JS: &str = include_str!("../assets/app.js");
 const LOGO: &str = include_str!("../assets/logo.svg");
+const FONT_GEIST: &[u8] = include_bytes!("../assets/fonts/geist.woff2");
+const FONT_GEIST_EXT: &[u8] = include_bytes!("../assets/fonts/geist-ext.woff2");
+const FONT_GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/geist-mono.woff2");
 
 #[derive(Clone)]
 struct Web {
@@ -53,10 +56,13 @@ pub fn router(state: Shared) -> Router {
         .route("/login", post(login))
         .route("/setup", post(setup))
         .route("/logout", post(logout))
-        .route("/assets/style.css", get(|h: HeaderMap| async move { asset(&h, "text/css; charset=utf-8", STYLE) }).layer(CompressionLayer::new()))
-        .route("/assets/app.js", get(|h: HeaderMap| async move { asset(&h, "text/javascript; charset=utf-8", APP_JS) }).layer(CompressionLayer::new()))
-        .route("/assets/logo.svg", get(|h: HeaderMap| async move { asset(&h, "image/svg+xml", LOGO) }))
-        .route("/favicon.ico", get(|h: HeaderMap| async move { asset(&h, "image/svg+xml", LOGO) }))
+        .route("/assets/style.css", get(|h: HeaderMap| async move { asset(&h, "text/css; charset=utf-8", STYLE.as_bytes()) }).layer(CompressionLayer::new()))
+        .route("/assets/app.js", get(|h: HeaderMap| async move { asset(&h, "text/javascript; charset=utf-8", APP_JS.as_bytes()) }).layer(CompressionLayer::new()))
+        .route("/assets/logo.svg", get(|h: HeaderMap| async move { asset(&h, "image/svg+xml", LOGO.as_bytes()) }))
+        .route("/favicon.ico", get(|h: HeaderMap| async move { asset(&h, "image/svg+xml", LOGO.as_bytes()) }))
+        .route("/assets/fonts/geist.woff2", get(|h: HeaderMap| async move { asset(&h, "font/woff2", FONT_GEIST) }))
+        .route("/assets/fonts/geist-ext.woff2", get(|h: HeaderMap| async move { asset(&h, "font/woff2", FONT_GEIST_EXT) }))
+        .route("/assets/fonts/geist-mono.woff2", get(|h: HeaderMap| async move { asset(&h, "font/woff2", FONT_GEIST_MONO) }))
         .layer(middleware::from_fn(security_headers))
         .with_state(web)
 }
@@ -65,7 +71,7 @@ pub fn router(state: Shared) -> Router {
 /// for hours by default) ask again, so an update's new script is used at once; the pages also link them with
 /// `?v=<version>`, which gets past copies cached before this header existed. Asking again is cheap: the ETag
 /// (a hash of the content) answers an unchanged file with 304 and no body.
-fn asset(headers: &HeaderMap, content_type: &'static str, body: &'static str) -> Response {
+fn asset(headers: &HeaderMap, content_type: &'static str, body: &'static [u8]) -> Response {
     // the assets never change while Hyve runs: hash each once
     static ETAGS: std::sync::OnceLock<parking_lot::Mutex<HashMap<usize, String>>> = std::sync::OnceLock::new();
     let etag = ETAGS
@@ -74,7 +80,7 @@ fn asset(headers: &HeaderMap, content_type: &'static str, body: &'static str) ->
         .entry(body.as_ptr() as usize)
         .or_insert_with(|| {
             use sha2::Digest;
-            let digest = sha2::Sha256::digest(body.as_bytes());
+            let digest = sha2::Sha256::digest(body);
             format!("\"{}\"", digest.iter().take(10).map(|b| format!("{b:02x}")).collect::<String>())
         })
         .clone();
@@ -532,6 +538,9 @@ async fn import_chunk(State(web): State<Web>, Path(id): Path<String>, Query(q): 
         return json_err(StatusCode::BAD_REQUEST, "bad upload id");
     }
     let part = st.paths.tmp.join(format!("upload-{}.part", q.upload));
+    // one piece at a time: a piece sent again (the browser lost the answer) must not be appended twice
+    static PIECES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = PIECES.lock().await;
     let have = tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
     if !body.is_empty() {
         if have != q.offset {

@@ -356,6 +356,9 @@ pub fn delete_world(state: &Shared, id: &str, name: &str) -> Result<()> {
     if state.status(id).is_active() {
         bail!("stop the server before deleting a world");
     }
+    if let Some(t) = state.running_task_for(id) {
+        bail!("wait for \"{}\" to finish", t.title);
+    }
     let name = validate_world_name(name)?;
     let dir = worlds_dir(state, id).join(name);
     if dir.is_dir() {
@@ -447,11 +450,12 @@ pub fn add_mod_file(state: &Shared, id: &str, name: &str, upload: &Path) -> Resu
         }
         let dir = mods_dir(state, id);
         std::fs::create_dir_all(&dir)?;
-        let _ = std::fs::remove_file(dir.join(format!("{name}.disabled")));
         let to = dir.join(&name);
         if std::fs::rename(upload, &to).is_err() {
-            std::fs::copy(upload, &to)?;
+            std::fs::copy(upload, &to).with_context(|| format!("cannot save {name} (is the server using it? stop it first)"))?;
         }
+        // the new copy replaces a disabled one of the same name (only once it is in place)
+        let _ = std::fs::remove_file(dir.join(format!("{name}.disabled")));
         Ok(name)
     })();
     let _ = std::fs::remove_file(upload);

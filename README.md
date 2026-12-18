@@ -43,7 +43,7 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 <td width="50%" valign="top">
 
 ### 🎮 Servers
-- **Hytale** (official files via Hypixel's downloader, or a server zip you import) and **Minecraft Java**: vanilla,
+- **Hytale** (official files via Hypixel's downloader) and **Minecraft Java**: vanilla,
   **Fabric, Quilt, Forge, NeoForge**.
 - Any number of isolated instances: own folder, version, port, RAM, worlds with seeds, mods, operators.
 - Live console with commands, sign-in helper and a `server.properties` editor.
@@ -57,7 +57,8 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 - **1-click server updates** with a backup first; switch versions up or down.
 - World + mods **backups**, restorable in one click (with a safety backup first). **Import** backups too: drop a
   `.zip` on a server's Backups tab (a Hyve backup, a zipped server folder, or one Minecraft world); big files are
-  sent in pieces, so they get through proxies like Cloudflare.
+  sent in pieces (a dropped connection just resends the piece), so they get through proxies like Cloudflare.
+  Moving a server from elsewhere: create the instance, import its backup, press Restore.
 - Drag & drop mods, enable / disable with a switch; Java installed for you when missing.
 
 </td>

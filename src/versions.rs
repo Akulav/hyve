@@ -22,7 +22,7 @@ pub const PATCHLINES: [&str; 2] = ["release", "pre-release"];
 pub struct VersionInfo {
     pub version: String,
     pub patchline: String,
-    /// "downloader", "import" (older caches may say "launcher")
+    /// "downloader"
     pub source: String,
     pub added_at: i64,
     #[serde(skip)]
@@ -65,6 +65,16 @@ pub fn list(state: &Shared) -> Vec<VersionInfo> {
     out
 }
 
+/// Whether any complete version is cached (the dashboard asks on every render: no file is read).
+pub fn any(state: &Shared) -> bool {
+    std::fs::read_dir(&state.paths.versions).is_ok_and(|rd| {
+        rd.flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            !name.starts_with('.') && is_complete(state, &name)
+        })
+    })
+}
+
 /// Keeps a version string usable as a folder name.
 pub fn sanitize(v: &str) -> String {
     let s: String = v.trim().chars().map(|c| if c.is_ascii_alphanumeric() || "._-+".contains(c) { c } else { '-' }).collect();
@@ -94,8 +104,7 @@ pub fn jar_version(jar: &Path) -> Option<String> {
     fallback
 }
 
-/// Locates `HytaleServer.jar` and `Assets.zip` in an extracted download or an imported folder (also the
-/// game's own `package/game/latest` layout).
+/// Locates `HytaleServer.jar` and `Assets.zip` in an extracted download.
 /// Returns (folder that contains the jar, Assets.zip).
 pub fn locate_payload(root: &Path) -> Option<(PathBuf, PathBuf)> {
     let files = crate::archive::walk_files(root);
@@ -104,9 +113,8 @@ pub fn locate_payload(root: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((jar.parent()?.to_path_buf(), assets.clone()))
 }
 
-/// Moves (or copies) a payload into `versions/<version>` and records where it came from.
-#[allow(clippy::too_many_arguments)]
-fn adopt_payload(state: &Shared, task: &str, server_dir: &Path, assets: &Path, version: &str, patchline: &str, source: &str, move_files: bool) -> Result<()> {
+/// Moves (or, across drives, copies) a payload into `versions/<version>` and records where it came from.
+fn adopt_payload(state: &Shared, task: &str, server_dir: &Path, assets: &Path, version: &str, patchline: &str, source: &str) -> Result<()> {
     let target = version_dir(state, version);
     let staging = state.paths.versions.join(format!(".staging-{}", crate::state::new_id()));
     std::fs::create_dir_all(staging.join("Server"))?;
@@ -115,12 +123,12 @@ fn adopt_payload(state: &Shared, task: &str, server_dir: &Path, assets: &Path, v
         let t = task.to_string();
         // the server files are small next to Assets.zip: they get the first 10 % of the bar
         let report = move |label: &str, p: f32, bar: f32| st.task_update(&t, Some(&format!("{label} {:.0}%", p * 100.0)), Some(bar));
-        if move_files && std::fs::rename(server_dir, staging.join("Server")).is_ok() {
+        if std::fs::rename(server_dir, staging.join("Server")).is_ok() {
             // moved in one go
         } else {
             crate::archive::copy_tree(server_dir, &staging.join("Server"), |p| report("Copying server files…", p, p * 0.1))?;
         }
-        if !(move_files && std::fs::rename(assets, staging.join("Assets.zip")).is_ok()) {
+        if std::fs::rename(assets, staging.join("Assets.zip")).is_err() {
             let mut r = std::fs::File::open(assets)?;
             let total = r.metadata()?.len().max(1);
             let mut w = std::fs::File::create(staging.join("Assets.zip"))?;
@@ -362,8 +370,8 @@ pub async fn download_latest(state: &Shared, task: &str, patchline: &str) -> Res
     version
 }
 
-/// Extracts a server zip (downloader output or an import) and caches it. Returns the version.
-pub async fn install_zip(state: &Shared, task: &str, zip: &Path, known_version: Option<String>, patchline: &str, source: &str) -> Result<String> {
+/// Extracts the downloader's server zip and caches it. Returns the version.
+async fn install_zip(state: &Shared, task: &str, zip: &Path, known_version: Option<String>, patchline: &str, source: &str) -> Result<String> {
     let extract = state.paths.tmp.join(format!("extract-{}", crate::state::new_id()));
     let (st, t, z, x) = (state.clone(), task.to_string(), zip.to_path_buf(), extract.clone());
     let whole = state.task_range(task);
@@ -382,7 +390,7 @@ pub async fn install_zip(state: &Shared, task: &str, zip: &Path, known_version: 
     let result = match r {
         Ok(()) => {
             state.task_step(task, whole, 0.85, 1.0, "Adding it to the cache…");
-            install_folder(state, task, &extract, known_version, patchline, source, true).await
+            install_folder(state, task, &extract, known_version, patchline, source).await
         }
         Err(e) => Err(e),
     };
@@ -390,8 +398,8 @@ pub async fn install_zip(state: &Shared, task: &str, zip: &Path, known_version: 
     result
 }
 
-/// Caches the server found in `folder` (an extracted download or an imported folder).
-pub async fn install_folder(state: &Shared, task: &str, folder: &Path, known_version: Option<String>, patchline: &str, source: &str, move_files: bool) -> Result<String> {
+/// Caches the server found in `folder` (an extracted download).
+async fn install_folder(state: &Shared, task: &str, folder: &Path, known_version: Option<String>, patchline: &str, source: &str) -> Result<String> {
     let (server_dir, assets) = locate_payload(folder).ok_or_else(|| anyhow!("no HytaleServer.jar + Assets.zip found in {}", folder.display()))?;
     let version = known_version
         .or_else(|| jar_version(&server_dir.join("HytaleServer.jar")).map(|v| sanitize(&v)))
@@ -399,7 +407,7 @@ pub async fn install_folder(state: &Shared, task: &str, folder: &Path, known_ver
         .unwrap_or_else(|| format!("{source}-{}", chrono::Local::now().format("%Y%m%d-%H%M")));
     state.task_log(task, format!("Server version: {version}"));
     let (st, t, v, p, s) = (state.clone(), task.to_string(), version.clone(), patchline.to_string(), source.to_string());
-    tokio::task::spawn_blocking(move || adopt_payload(&st, &t, &server_dir, &assets, &v, &p, &s, move_files)).await??;
+    tokio::task::spawn_blocking(move || adopt_payload(&st, &t, &server_dir, &assets, &v, &p, &s)).await??;
     state.notify();
     Ok(version)
 }
@@ -473,10 +481,9 @@ mod tests {
     }
 
     #[test]
-    fn locates_payload_in_launcher_layout() {
+    fn locates_payload_in_a_nested_download() {
         let root = std::env::temp_dir().join(format!("hyo-payload-{}", crate::state::new_id()));
         std::fs::create_dir_all(root.join("latest/Server")).unwrap();
-        std::fs::create_dir_all(root.join("latest/Client")).unwrap();
         std::fs::write(root.join("latest/Server/HytaleServer.jar"), b"x").unwrap();
         std::fs::write(root.join("latest/Assets.zip"), b"x").unwrap();
         let (server, assets) = locate_payload(&root).unwrap();

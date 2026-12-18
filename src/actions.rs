@@ -1,5 +1,5 @@
 //! Multi-step operations run as background tasks: 1-click update, version switch, backup / restore,
-//! version downloads and imports, Java install.
+//! version downloads, backup imports, Java install.
 
 use anyhow::{Result, anyhow, bail};
 
@@ -231,22 +231,6 @@ pub fn download_version(state: &Shared, patchline: &str) -> String {
         let v = versions::download_latest(&st, &task, &p).await?;
         Ok(format!("Version {v} is ready"))
     })
-}
-
-/// Imports a server from a path on the machine running Hyve: a .zip or a folder.
-pub fn import_path(state: &Shared, path: &str) -> Result<String> {
-    let p = std::path::PathBuf::from(path.trim().trim_matches('"'));
-    if !p.exists() {
-        bail!("{} does not exist", p.display());
-    }
-    Ok(spawn_task(state, format!("Import {}", p.display()), None, move |st, task| async move {
-        let v = if p.is_dir() {
-            versions::install_folder(&st, &task, &p, None, "release", "import", false).await?
-        } else {
-            versions::install_zip(&st, &task, &p, None, "release", "import").await?
-        };
-        Ok(format!("Version {v} imported"))
-    }))
 }
 
 /// Signs the Hytale account in once (device code); every server then starts signed in.

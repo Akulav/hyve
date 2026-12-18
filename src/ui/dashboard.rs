@@ -18,7 +18,7 @@ pub fn Dashboard(nav: Signal<Page>, tick: u64) -> Element {
     let host = state.host.read().clone();
     let instances = state.instances.read().clone();
     let java = state.java.read().clone();
-    let has_versions = !crate::versions::list(&state).is_empty();
+    let has_versions = crate::versions::any(&state);
     let (running, players) = {
         let rt = state.runtimes.read();
         (rt.values().filter(|r| r.status.is_active()).count(), rt.values().map(|r| r.players.len()).sum::<usize>())
