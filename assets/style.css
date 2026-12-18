@@ -393,11 +393,25 @@ textarea.input { min-height: 90px; resize: vertical; }
 .list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .list li { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--well); border: 1px solid var(--border); }
 .list.links li { word-break: break-all; font-family: var(--mono); font-size: 12.5px; }
+.list.links.compact { flex-direction: row; flex-wrap: wrap; margin: 0 0 12px; }
+.list.links.compact li { min-height: 32px; padding: 4px 10px; }
+.inline-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 18px; }
+.inline-fields .field, .pw-fields .field { margin: 0; }
+.inline-fields .field.port { width: 170px; }
+.inline-fields .check { margin: 0 0 9px; }
+.pw-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.pw-fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) { .pw-fields, .pw-fields.three { grid-template-columns: 1fr; } }
 .avatar { width: 28px; height: 28px; border-radius: var(--radius-xs); display: grid; place-content: center; font-weight: 700; font-size: 12px; background: var(--accent-soft); color: var(--accent-hover); text-transform: uppercase; flex: none; }
 .avatar.op { background: var(--green-soft); color: var(--green); }
 
 /* ---- console --------------------------------------------------------------------------------- */
 .console { display: flex; flex-direction: column; gap: 12px; }
+/* the console tab: the page is exactly the window's height and the log takes what the header, the activity bar
+   and the tabs leave, so nothing scrolls by a few pixels when a bar appears */
+.page.fill { height: 100%; }
+.page.fill .console { flex: 1 1 auto; min-height: 0; }
+.page.fill .log { flex: 1 1 0; height: auto; min-height: 220px; }
 .console-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .console-bar .input { max-width: 320px; }
 .log {
@@ -594,6 +608,8 @@ body.locked { display: grid; place-content: center; min-height: 100vh; padding: 
   .sidebar, .sidebar.glass { border-right: 0; border-bottom: 1px solid var(--border); }
   .nav { max-height: 260px; }
   .content { overflow: visible; padding: 22px 16px 40px; }
+  .page.fill { height: auto; }
+  .page.fill .log { flex: none; height: 56vh; }
   .grid2, .grid2.wide-left { grid-template-columns: 1fr; }
   .inst-header { flex-direction: column; align-items: stretch; }
   .action-bar { justify-content: center; }

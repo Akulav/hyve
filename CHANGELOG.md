@@ -5,6 +5,16 @@ version becomes a GitHub release with this file's section as its notes.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-19
+### Changed
+- Settings → Web access is more compact: the addresses are small chips, the port sits next to the network
+  switch and the password fields share one row.
+
+### Fixed
+- The console tab no longer scrolls a few pixels up and down when its content fits (e.g. while a server is
+  starting and its progress bar shows): the console now fills the window below the header instead of having a
+  fixed height.
+
 ## [1.3.0] - 2026-12-19
 ### Changed
 - **New font: Geist** (the one AutoNode uses), built into Hyve so it looks the same on every machine - it was

@@ -59,7 +59,8 @@ pub fn InstancePage(id: String, nav: Signal<Page>, tick: u64) -> Element {
     };
 
     rsx! {
-        div { class: "page",
+        // the console fills the window below the header (no page scroll when it already fits)
+        div { class: if current == Tab::Console { "page fill" } else { "page" },
             header { class: "inst-header glass",
                 div { class: "inst-id",
                     div { class: "inst-avatar {status_css}", Icon { name: "server" } }

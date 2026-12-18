@@ -84,14 +84,16 @@ pub fn SettingsPage(tick: u64) -> Element {
                 SettingsTab::Web => rsx! {
                     div { class: "panel glass",
                         h3 { "Web UI" }
-                        p { class: "muted small", "The same interface is served on a local port. Without a display (headless) Hyve only runs this web server and prints these addresses. Browsers sign in with the password below." }
-                        ul { class: "list links",
+                        p { class: "muted small", "This interface, in any browser that signs in with the password below." }
+                        ul { class: "list links compact",
                             for u in urls { li { key: "{u}", Icon { name: "link" } Linkified { text: u.clone() } } }
                         }
-                        label { class: "field", span { "Port (after a restart)" }
-                            input { class: "input", r#type: "number", value: "{f.web_port}", oninput: move |e| if let Ok(p) = e.value().parse() { form.write().web_port = p } }
+                        div { class: "inline-fields",
+                            label { class: "field port", span { "Port (after a restart)" }
+                                input { class: "input", r#type: "number", value: "{f.web_port}", oninput: move |e| if let Ok(p) = e.value().parse() { form.write().web_port = p } }
+                            }
+                            Check { label: "Desktop mode: allow other computers on the network (after a restart)", checked: f.lan_access, onchange: move |v| form.write().lan_access = v }
                         }
-                        Check { label: "Desktop mode: also allow other computers on the network (after a restart)", checked: f.lan_access, onchange: move |v| form.write().lan_access = v }
                     }
                     PasswordPanel { tick }
                 },
@@ -302,21 +304,25 @@ fn PasswordPanel(tick: u64) -> Element {
         div { class: "panel glass",
             h3 { "Password" }
             if has {
-                p { class: "muted small", "Other computers and phones sign in with this password. Changing it signs out every browser except this one." }
-                label { class: "field", span { "Current password" }
-                    input { class: "input", r#type: "password", autocomplete: "current-password", value: "{current}", oninput: move |e| current.set(e.value()) }
-                }
+                p { class: "muted small", "Changing it signs out every browser except this one." }
             } else {
                 Banner { kind: "warn", icon: "alert",
                     "No password yet: browsers on other computers can't sign in until one is set."
                     if let Some(c) = code { " Or enter the setup code " b { class: "mono", "{c}" } " on the sign-in page." }
                 }
             }
-            label { class: "field", span { "New password (at least {crate::auth::MIN_PASSWORD} characters)" }
-                input { class: "input", r#type: "password", autocomplete: "new-password", value: "{new}", oninput: move |e| new.set(e.value()) }
-            }
-            label { class: "field", span { "Repeat the new password" }
-                input { class: "input", r#type: "password", autocomplete: "new-password", value: "{confirm}", oninput: move |e| confirm.set(e.value()) }
+            div { class: if has { "pw-fields three" } else { "pw-fields" },
+                if has {
+                    label { class: "field", span { "Current" }
+                        input { class: "input", r#type: "password", autocomplete: "current-password", value: "{current}", oninput: move |e| current.set(e.value()) }
+                    }
+                }
+                label { class: "field", span { "New ({crate::auth::MIN_PASSWORD}+ characters)" }
+                    input { class: "input", r#type: "password", autocomplete: "new-password", value: "{new}", oninput: move |e| new.set(e.value()) }
+                }
+                label { class: "field", span { "Repeat" }
+                    input { class: "input", r#type: "password", autocomplete: "new-password", value: "{confirm}", oninput: move |e| confirm.set(e.value()) }
+                }
             }
             div { class: "row",
                 button { class: "btn primary", onclick: move |_| {
