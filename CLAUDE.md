@@ -24,8 +24,8 @@ The owner wants every change set to ship as a release. For **every** change (fea
      is enough to test start/stop/console/players/backups without real Hytale files.
    - `installer/` changed: compile it (`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe installer\hyve.iss`).
    - workflow changed: the YAML must parse.
-3. Commit as `Release vX.Y.Z: <short summary>` and give the user the ready-to-run git commands. Pushing (which
-   publishes the release) stays the user's call; they push from GitHub Desktop.
+3. Commit as `vX.Y.Z: <short summary>` and give the user the ready-to-run git commands. Pushing the commit and the
+   `vX.Y.Z` tag (the tag publishes the release) stays the user's call.
 
 ## Build & run
 - `cargo build` (default feature `desktop` = native window on Windows; `cfg(native_window)` from build.rs) /
@@ -41,10 +41,12 @@ The owner wants every change set to ship as a release. For **every** change (fea
   `cargo clippy --target x86_64-unknown-linux-gnu --all-targets -- -D warnings` (check never links).
 
 ## Releases
-- `.github/workflows/build.yml`: `checks` (versions agree incl. CHANGELOG section, clippy desktop + headless, tests,
-  setup compiles) on ubuntu-22.04 / windows → on a push to `main` whose version has no release: build
-  Windows (setup), Linux (one binary, checked to not link GTK/WebKit) →
-  `SHA256SUMS.txt` → tag `vX.Y.Z` + release (notes = the version's CHANGELOG section). **Never create `v*` tags by hand.**
+- The convention shared by every Akulav app (docs/RELEASING.md). `.github/workflows/ci.yml`: `version`
+  (`bash .github/scripts/version.sh`: version file = newest CHANGELOG release), `checks` (setup script has the same
+  version, clippy desktop + headless, tests, setup compiles) on ubuntu-22.04 / windows; for a `v*` tag also build
+  Windows (setup) and Linux (one binary, checked to not link GTK/WebKit). Pushing the tag `vX.Y.Z` runs `release.yml`:
+  ci.yml again → `SHA256SUMS.txt` (also the source archives) → release (notes = the version's CHANGELOG section).
+  Tag only a commit whose version files say X.Y.Z (the workflow refuses anything else).
 - **Exactly 2 binaries per release, one per OS, the same file for install and update** (owner's rule, like
   fast-file-recovery): `Hyve-setup.exe`, `hyve-linux-x64`, plus `SHA256SUMS.txt`. Installed
   copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies.

@@ -1,0 +1,126 @@
+# CI: checks on every push to main and every pull request (versions, Clippy on the desktop and headless builds, tests,
+# the setup script compiles). release.yml runs it again for a tag, and then the two release builds run too: their
+# files are the artifacts it publishes. "Version" is the same in every Akulav repository (docs/RELEASING.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: The version file and CHANGELOG.md agree
+        run: bash .github/scripts/version.sh
+
+
+  checks:
+    name: Checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: The setup script has the same version
+        shell: bash
+        run: |
+          v=$(bash .github/scripts/version.sh)
+          iss=$(grep -m1 '#define AppVersion "' installer/hyve.iss | cut -d'"' -f2)
+          [ "$iss" = "$v" ] || { echo "::error::installer/hyve.iss says $iss, Cargo.toml $v (run scripts/bump-version.ps1)"; exit 1; }
+
+      - name: Clippy (desktop, no warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Clippy (headless, no warnings)
+        run: cargo clippy --locked --all-targets --no-default-features -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Setup script compiles (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\hyve.iss
+
+  # --- Release builds (only when release.yml runs this for a tag) ----------
+  build-windows:
+    name: Build Windows x64
+    needs: [version, checks]
+    if: github.ref_type == 'tag'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked
+      - name: Version for the setup
+        id: v
+        shell: bash
+        run: echo "version=$(bash .github/scripts/version.sh)" >> "$GITHUB_OUTPUT"
+      - name: Build setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.v.outputs.version }} installer\hyve.iss
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item installer\Output\Hyve-setup.exe dist\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/Hyve-setup.exe
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux x64
+    needs: [version, checks]
+    if: github.ref_type == 'tag'
+    # 22.04: an older glibc, so the program runs on more distributions
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build (no GUI libraries linked, runs on desktops and servers)
+        run: |
+          cargo build --release --locked
+          mkdir -p dist
+          cp target/release/hyve dist/hyve-linux-x64
+          chmod +x dist/*
+          # must not need GTK / WebKit
+          if ldd dist/hyve-linux-x64 | grep -Ei 'gtk|webkit'; then echo "::error::the Linux program links GTK/WebKit"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
