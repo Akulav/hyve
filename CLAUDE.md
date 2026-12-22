@@ -45,11 +45,13 @@ The owner wants every change set to ship as a release. For **every** change (fea
   (`bash .github/scripts/version.sh`: version file = newest CHANGELOG release), `checks` (setup script has the same
   version, clippy desktop + headless, tests, setup compiles) on ubuntu-22.04 / windows; for a `v*` tag also build
   Windows (setup) and Linux (one binary, checked to not link GTK/WebKit). Pushing the tag `vX.Y.Z` runs `release.yml`:
-  ci.yml again → `SHA256SUMS.txt` (also the source archives) → release (notes = the version's CHANGELOG section).
+  ci.yml again → checksums (also the source archives) → release (notes = the version's CHANGELOG section).
   Tag only a commit whose version files say X.Y.Z (the workflow refuses anything else).
 - **Exactly 2 binaries per release, one per OS, the same file for install and update** (owner's rule, like
-  fast-file-recovery): `Hyve-setup.exe`, `hyve-linux-x64`, plus `SHA256SUMS.txt`. Installed
-  copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies.
+  fast-file-recovery): `hyve-X.Y.Z-windows-x64-setup.exe`, `hyve-X.Y.Z-linux-x64`, plus
+  `hyve-X.Y.Z-SHA256SUMS.txt`. Installed
+  copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies,
+  except while `OLD_NAMES` in release.yml is on: copies up to 1.3.2 can only update from the pre-1.4.0 names.
   The updater only downloads from `https://github.com/Akulav/hyve/releases/download/…` (`updater::from_our_releases`).
 - Linux installs itself (`selfinstall.rs`): run from outside the install, desktop mode shows a dashboard
   banner with an **install folder** field (Install / Update an older install / Just run it); `--install
@@ -154,7 +156,7 @@ scripts/        bump-version.ps1, make-icons.ps1
   read-only program folder. Per-user data is never moved; only a "just run" copy's own `data/` moves into the
   install folder (`state::move_tree`, copies across drives). Temporary files go to `data/tmp`, never the system temp
   folder. Never test against the real `%LOCALAPPDATA%\Hyve\data`.
-- Downloads are verified: Hyve updates (SHA256SUMS.txt), Mojang server jars (sha1 from the manifest), Temurin
+- Downloads are verified: Hyve updates (the release's checksums), Mojang server jars (sha1 from the manifest), Temurin
   (SHA-256 from the Adoptium assets API). Console commands with control characters are refused (`send_command`).
 - Server sign-in order: saved Hytale account (token passthrough, no prompt) → else the server's own device prompt
   (auto-started, `/auth persistence Encrypted` after success). Tokens go in env vars, never in logged arguments.

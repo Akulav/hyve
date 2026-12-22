@@ -48,7 +48,7 @@ password and every session.
 
 ## Integrity
 
-- Hyve updates come only from `https://github.com/Akulav/hyve/releases/download/…` and must match `SHA256SUMS.txt`.
+- Hyve updates come only from `https://github.com/Akulav/hyve/releases/download/…` and must match the release's checksums.
 - Mojang server jars are checked against the manifest's SHA-1; Temurin downloads against Adoptium's SHA-256.
 - Zip and tar extraction never writes outside its target; backup, mod and world names are reduced to plain file
   names, so they can't point outside their folder.
@@ -86,5 +86,5 @@ logs. Updates replace only the program.
 ## Releases
 
 Exactly two programs per release, one per system, each both the first install and every update:
-`Hyve-setup.exe` (Inno Setup, `installer/hyve.iss`; never change its AppId) and `hyve-linux-x64`, plus
-`SHA256SUMS.txt`. (The last macOS build was 0.12.2.) `scripts\bump-version.ps1` sets the version everywhere and rolls the changelog.
+`hyve-X.Y.Z-windows-x64-setup.exe` (Inno Setup, `installer/hyve.iss`; never change its AppId) and
+`hyve-X.Y.Z-linux-x64`, plus `hyve-X.Y.Z-SHA256SUMS.txt`. (The last macOS build was 0.12.2.) `scripts\bump-version.ps1` sets the version everywhere and rolls the changelog.

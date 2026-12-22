@@ -22,7 +22,7 @@ A desktop app on your PC, a web panel on your headless server. No telemetry. No 
 
 ### [⬇ Download the latest release](https://github.com/Akulav/hyve/releases/latest)
 
-<sub>Every version is a <a href="https://github.com/Akulav/hyve/releases">GitHub Release</a> with one file per system, its source archives (.zip, .tar.gz) and <code>SHA256SUMS.txt</code> with the SHA-256 checksum of each.</sub>
+<sub>Every version is a <a href="https://github.com/Akulav/hyve/releases">GitHub Release</a> with one file per system, its source archives (.zip, .tar.gz) and their SHA-256 checksums.</sub>
 
 </div>
 
@@ -34,10 +34,10 @@ One file per system. The same file installs Hyve the first time and updates it l
 
 | Platform | File | Notes |
 | :-- | :-- | :-- |
-| 🪟 **Windows 10 / 11** (x64) | [`Hyve-setup.exe`](https://github.com/Akulav/hyve/releases/latest/download/Hyve-setup.exe) | Asks where to install. No admin rights needed. |
-| 🐧 **Linux** (x64) | [`hyve-linux-x64`](https://github.com/Akulav/hyve/releases/latest/download/hyve-linux-x64) | Desktop and headless in one; no system libraries needed |
+| 🪟 **Windows 10 / 11** (x64) | [`hyve-X.Y.Z-windows-x64-setup.exe`](https://github.com/Akulav/hyve/releases/latest) | Asks where to install. No admin rights needed. |
+| 🐧 **Linux** (x64) | [`hyve-X.Y.Z-linux-x64`](https://github.com/Akulav/hyve/releases/latest) | Desktop and headless in one; no system libraries needed |
 
-Every release also ships `SHA256SUMS.txt` so you can verify your download.
+Every release also has `hyve-X.Y.Z-SHA256SUMS.txt`, so you can check your download.
 
 ## ✨ Features
 
@@ -89,7 +89,7 @@ Every release also ships `SHA256SUMS.txt` so you can verify your download.
 ## 🚀 Getting started
 
 ### Windows
-1. Download **`Hyve-setup.exe`** and run it.
+1. Download **`hyve-X.Y.Z-windows-x64-setup.exe`** and run it.
 2. Pick the install folder (default `%LOCALAPPDATA%\Hyve`, any folder you can write to works, e.g. `D:\Servers\Hyve`).
    It adds Start-menu and (optional) Desktop shortcuts and an entry in *Settings → Apps*.
 3. Updates install into the same folder without asking: in-app with one click, or by running a newer setup.
@@ -98,12 +98,12 @@ Uninstall from *Settings → Apps*. The uninstaller asks whether to keep your se
 
 ### Linux
 ```bash
-chmod +x hyve-linux-x64
-./hyve-linux-x64
+chmod +x hyve-*-linux-x64
+./hyve-*-linux-x64
 ```
 With a display it asks for an install folder (default `~/.local/share/Hyve`), copies itself there and adds an app-menu
 entry with icon and a `hyve` terminal command. *Just run it* skips installing. Over SSH:
-`./hyve-linux-x64 --install --install-dir /srv/hyve`. Without a display it prints a link like
+`./hyve-*-linux-x64 --install --install-dir /srv/hyve`. Without a display it prints a link like
 `http://192.168.1.20:7520/` to open from any browser on your network, and a one-time **setup code**: the first
 visit asks for it and lets you choose the panel's password. After that, browsers sign in with that password.
 Running a newer download later offers to update the installed copy in its folder.
@@ -220,15 +220,15 @@ Releases follow the convention shared by every Akulav app ([docs/RELEASING.md](d
 1. Note changes under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md), then `scripts\bump-version.ps1` (`patch`, `minor`, `major` or `1.2.3`; it updates `Cargo.toml`, `Cargo.lock` and the setup script).
 2. Commit as `vX.Y.Z: …`, tag `vX.Y.Z` and push the commit and the tag.
 3. The tag runs [`release.yml`](.github/workflows/release.yml): the checks and builds in
-   [`ci.yml`](.github/workflows/ci.yml) run again, then a GitHub release is published with exactly `Hyve-setup.exe` and `hyve-linux-x64`,
-   plus `SHA256SUMS.txt` (which also covers the source archives). The notes come from the changelog.
+   [`ci.yml`](.github/workflows/ci.yml) run again, then a GitHub release is published with `hyve-X.Y.Z-windows-x64-setup.exe`, `hyve-X.Y.Z-linux-x64`
+   and `hyve-X.Y.Z-SHA256SUMS.txt` (which also covers the source archives). The notes come from the changelog.
 4. Installed copies find the release on GitHub by themselves (15 seconds after start and every 6 hours, or with
    *About → Check for updates*).
 
 ### How updates are applied
 
 **Download & install** fetches this system's file into `data/updates/` (only from this repository's GitHub releases),
-checks it against `SHA256SUMS.txt`, stops your servers cleanly and then
+checks it against the release's checksums, stops your servers cleanly and then
 
 - **Windows:** runs `Hyve-setup.exe` silently with the current install folder; it replaces the program and starts it.
 - **Linux:** swaps the program in place and starts it again with the same options.

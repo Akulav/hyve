@@ -19,9 +19,9 @@ A push to `main` only runs the checks; **the tag is what publishes**. Pushing it
 
 1. [`ci.yml`](../.github/workflows/ci.yml) runs again as a reusable workflow: the checks, then the builds, which leave the release files as artifacts;
 2. `version.sh vX.Y.Z` checks that the tag equals the version file and that `CHANGELOG.md` has that version's section, which becomes the release notes;
-3. the release must hold exactly the files below, no more and no fewer;
-4. **`SHA256SUMS.txt`** is made: the SHA-256 of every release file and of GitHub's two source archives (`hyve-X.Y.Z.zip`, `hyve-X.Y.Z.tar.gz`), downloaded exactly as the release page serves them;
-5. `gh release create` publishes "Hyve vX.Y.Z" with the files, `SHA256SUMS.txt` and a downloads list in the notes. GitHub attaches **Source code (zip)** and **Source code (tar.gz)** itself.
+3. the two builds get their release names (below);
+4. **`hyve-X.Y.Z-SHA256SUMS.txt`** is made: the SHA-256 of every release file and of GitHub's two source archives (`hyve-X.Y.Z.zip`, `hyve-X.Y.Z.tar.gz`), downloaded exactly as the release page serves them;
+5. `gh release create` publishes "Hyve vX.Y.Z" with the files, the checksums and a downloads list in the notes. GitHub attaches **Source code (zip)** and **Source code (tar.gz)** itself.
 
 ### Release files
 
@@ -29,16 +29,18 @@ One file per system, the same file installs and updates:
 
 | File | System |
 |---|---|
-| `Hyve-setup.exe` | Windows x64: Inno Setup, installs and updates |
-| `hyve-linux-x64` | Linux x64: desktop and headless in one file, installs itself |
-| `SHA256SUMS.txt` | SHA-256 of each file above and of the source archives |
+| `hyve-X.Y.Z-windows-x64-setup.exe` | Windows x64: Inno Setup, installs and updates |
+| `hyve-X.Y.Z-linux-x64` | Linux x64: desktop and headless in one file, installs itself |
+| `hyve-X.Y.Z-SHA256SUMS.txt` | SHA-256 of each file above and of the source archives |
 
-**These names are API**: installed copies download their file by name and refuse it unless it matches its line in `SHA256SUMS.txt`. Never rename them. (The file keeps the name `SHA256SUMS.txt`, without the version the web apps put in theirs, because installed copies look for exactly that name.)
+**These names are API**: installed copies download their file by name and refuse it unless it matches its line in the checksums file. Never rename them.
+
+The pattern is `<repo>-X.Y.Z-<system>` in every Akulav repository. Up to 1.3.2 the files were called `Hyve-setup.exe`, `hyve-linux-x64` and `SHA256SUMS.txt`, and those copies still look for these names, so `release.yml` publishes them too while its `OLD_NAMES` is `"true"`. Once it is `"false"`, a copy older than 1.4.0 has to be updated by hand.
 
 ## Checking a download
 
 ```bash
-sha256sum -c SHA256SUMS.txt --ignore-missing
+sha256sum -c hyve-X.Y.Z-SHA256SUMS.txt --ignore-missing
 ```
 
 (On Windows: `Get-FileHash <file> -Algorithm SHA256` and compare with the line in the file.)

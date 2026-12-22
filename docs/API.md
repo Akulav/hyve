@@ -171,12 +171,12 @@ Requests carry `User-Agent: Hyve/<version> (+https://github.com/Akulav/hyve)`.
 
 15 s after start and every 6 hours (setting), or from About → Check for updates: `GET
 https://api.github.com/repos/Akulav/hyve/releases/latest`, the tag parsed as SemVer after dropping `v`. Downloads are
-accepted only from `https://github.com/Akulav/hyve/releases/download/` and must match their line in `SHA256SUMS.txt`.
+accepted only from `https://github.com/Akulav/hyve/releases/download/` and must match their line in the release's checksums.
 A copy built from source never replaces itself.
 
 - **Windows:** `Hyve-setup.exe` runs on this install's folder with `/SILENT`. Hyve stops its servers and exits, and
   the setup replaces the program and starts it again.
-- **Linux:** `hyve-linux-x64` is swapped in place (the old one kept as `.old` until the next start) and started again
+- **Linux:** the program is swapped in place (the old one kept as `.old` until the next start) and started again
   with the same arguments.
 
 ### Release files
@@ -185,6 +185,6 @@ Their names are API: installed copies look for them. They never change.
 
 | File | System |
 |---|---|
-| `Hyve-setup.exe` | Windows x64: Inno Setup, installs and updates the same folder |
-| `hyve-linux-x64` | Linux x64: desktop and headless in one file, installs itself |
-| `SHA256SUMS.txt` | SHA-256 of both and of the source archives (`hyve-X.Y.Z.zip`, `.tar.gz`) |
+| `hyve-X.Y.Z-windows-x64-setup.exe` | Windows x64: Inno Setup, installs and updates the same folder |
+| `hyve-X.Y.Z-linux-x64` | Linux x64: desktop and headless in one file, installs itself |
+| `hyve-X.Y.Z-SHA256SUMS.txt` | SHA-256 of both and of the source archives (`hyve-X.Y.Z.zip`, `.tar.gz`) |

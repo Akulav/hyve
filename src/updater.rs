@@ -2,11 +2,11 @@
 //! and every 6 hours (setting), or on demand (About → Check for updates).
 //!
 //! A release has exactly two programs - one per system, the same file for the first install and for
-//! updates - plus SHA256SUMS.txt, which every download is checked against first:
-//! - Windows: `Hyve-setup.exe` (Inno Setup). Started on this install's folder with `/SILENT`
+//! updates - plus the checksums, which every download is checked against first:
+//! - Windows: `hyve-X.Y.Z-windows-x64-setup.exe` (Inno Setup). Started on this install's folder with `/SILENT`
 //!   (a progress window, no questions); Hyve stops its servers and ends; the setup replaces the
 //!   program and starts it again.
-//! - Linux: `hyve-linux-x64` (desktop and headless in one): the program itself, swapped in place (the old one is kept as `.old` until the next start) and started again with
+//! - Linux: `hyve-X.Y.Z-linux-x64` (desktop and headless in one): the program itself, swapped in place (the old one is kept as `.old` until the next start) and started again with
 //!   the same arguments. The first install is the same file installing itself (selfinstall.rs).
 //!
 //! A copy built on this computer (…/target/…) never replaces itself.
@@ -25,12 +25,20 @@ pub const REPO: &str = "Akulav/hyve";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 
 /// This build's release file.
-pub fn asset_name() -> &'static str {
-    if cfg!(windows) {
-        "Hyve-setup.exe"
+/// Release file names are `<repo>-<version>-<system>`, the same in every Akulav repository. Installed copies look for
+/// them: never change them.
+pub fn asset_name(version: &str) -> String {
+    let system = if cfg!(windows) {
+        "windows-x64-setup.exe"
     } else {
-        "hyve-linux-x64"
-    }
+        "linux-x64"
+    };
+    format!("hyve-{version}-{system}")
+}
+
+/// The checksum list of a release.
+fn sums_name(version: &str) -> String {
+    format!("hyve-{version}-SHA256SUMS.txt")
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -71,6 +79,7 @@ pub fn newer(latest: &str, current: &str) -> bool {
 
 fn parse_release(v: &Value) -> Result<Release> {
     let tag = v["tag_name"].as_str().ok_or_else(|| anyhow!("GitHub's answer has no version"))?;
+    let version = tag.trim_start_matches('v').to_string();
     let asset = |name: &str| -> String {
         v["assets"]
             .as_array()
@@ -82,10 +91,10 @@ fn parse_release(v: &Value) -> Result<Release> {
             .to_string()
     };
     Ok(Release {
-        version: tag.trim_start_matches('v').to_string(),
         url: v["html_url"].as_str().unwrap_or_default().to_string(),
-        file: asset(asset_name()),
-        sums: asset("SHA256SUMS.txt"),
+        file: asset(&asset_name(&version)),
+        sums: asset(&sums_name(&version)),
+        version,
         notes: v["body"].as_str().unwrap_or_default().chars().take(4000).collect(),
     })
 }
@@ -216,17 +225,18 @@ async fn install_inner(state: &Shared, task: &str, rel: &Release) -> Result<()> 
         bail!("this copy was built on this computer: update it from the source (git pull, cargo build) instead");
     }
     if rel.file.is_empty() || rel.sums.is_empty() {
-        bail!("release {} has no {} with a checksum", rel.version, asset_name());
+        bail!("release {} has no {} with a checksum", rel.version, asset_name(&rel.version));
     }
     if !from_our_releases(&rel.file) || !from_our_releases(&rel.sums) {
         bail!("release {} points outside {REPO}'s releases - nothing was installed", rel.version);
     }
     std::fs::create_dir_all(&state.paths.updates)?;
-    let file = state.paths.updates.join(format!("{}-{}", rel.version, asset_name()));
+    let file = state.paths.updates.join(asset_name(&rel.version));
     crate::download::to_file(state, task, &rel.file, &file).await?;
     state.task_update(task, Some("Verifying the checksum…"), None);
     let sums = state.http.get(&rel.sums).send().await?.error_for_status()?.text().await?;
-    let expected = expected_hash(&sums, asset_name()).ok_or_else(|| anyhow!("{} is not listed in SHA256SUMS.txt", asset_name()))?;
+    let name = asset_name(&rel.version);
+    let expected = expected_hash(&sums, &name).ok_or_else(|| anyhow!("{name} is not in the release's checksums"))?;
     let f2 = file.clone();
     let actual = tokio::task::spawn_blocking(move || sha256_file(&f2)).await??;
     if actual != expected {
@@ -336,11 +346,14 @@ mod tests {
     #[test]
     fn release_json_gives_this_builds_file() {
         let v = serde_json::json!({"tag_name": "v0.3.0", "html_url": "https://x/y", "body": "notes", "assets": [
-            {"name": "SHA256SUMS.txt", "browser_download_url": "https://dl/sums"},
-            {"name": asset_name(), "browser_download_url": "https://dl/prog"}]});
+            {"name": sums_name("0.3.0"), "browser_download_url": "https://dl/sums"},
+            {"name": asset_name("0.3.0"), "browser_download_url": "https://dl/prog"}]});
         let r = parse_release(&v).unwrap();
         assert_eq!((r.version.as_str(), r.file.as_str(), r.sums.as_str(), r.notes.as_str()), ("0.3.0", "https://dl/prog", "https://dl/sums", "notes"));
         assert!(parse_release(&serde_json::json!({})).is_err());
+        // written out in full: these are what release.yml publishes
+        assert_eq!(asset_name("1.4.0"), if cfg!(windows) { "hyve-1.4.0-windows-x64-setup.exe" } else { "hyve-1.4.0-linux-x64" });
+        assert_eq!(sums_name("1.4.0"), "hyve-1.4.0-SHA256SUMS.txt");
     }
 
     #[test]

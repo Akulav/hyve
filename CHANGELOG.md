@@ -5,6 +5,12 @@ All notable changes to Hyve. Versions follow [Semantic Versioning](https://semve
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+### Changed
+
+- Release files are named the same way in every Akulav project: `hyve-X.Y.Z-windows-x64-setup.exe`, `hyve-X.Y.Z-linux-x64` and `hyve-X.Y.Z-SHA256SUMS.txt`. The app looks for these names from now on. This release also carries the old names, so installed copies update to it as usual.
+
 ## [1.3.2] - 2026-12-21
 
 ### Added
