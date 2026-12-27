@@ -5,6 +5,12 @@ All notable changes to Hyve. Versions follow [Semantic Versioning](https://semve
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-27
+
+### Changed
+
+- Releases have one file per system. The second copies under the names from before 1.4.0 are gone: Hyve older than 1.4.0 can't update itself any more, download the current file once.
+
 ## [1.4.0] - 2026-12-22
 
 ### Changed

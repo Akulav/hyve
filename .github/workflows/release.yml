@@ -22,7 +22,7 @@ env:
   NAME: Hyve
   WINDOWS: Hyve-setup.exe
   LINUX: hyve-linux-x64
-  OLD_NAMES: "true"
+  OLD_NAMES: "false"
 
 jobs:
   checks:

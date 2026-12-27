@@ -50,8 +50,8 @@ The owner wants every change set to ship as a release. For **every** change (fea
 - **Exactly 2 binaries per release, one per OS, the same file for install and update** (owner's rule, like
   fast-file-recovery): `hyve-X.Y.Z-windows-x64-setup.exe`, `hyve-X.Y.Z-linux-x64`, plus
   `hyve-X.Y.Z-SHA256SUMS.txt`. Installed
-  copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies,
-  except while `OLD_NAMES` in release.yml is on: copies up to 1.3.2 can only update from the pre-1.4.0 names.
+  copies read these names (`updater::asset_name`): keep them. No .dmg, no `-headless` build, no legacy-name copies
+  (`OLD_NAMES` in release.yml stays off).
   The updater only downloads from `https://github.com/Akulav/hyve/releases/download/…` (`updater::from_our_releases`).
 - Linux installs itself (`selfinstall.rs`): run from outside the install, desktop mode shows a dashboard
   banner with an **install folder** field (Install / Update an older install / Just run it); `--install
